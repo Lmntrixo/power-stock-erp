@@ -7,6 +7,9 @@ class Settings(BaseSettings):
     TEST_ENTERPRISE_ID: Optional[UUID]=None
     DB_PASSWORD: str
     DATABASE_URL: str
+    SECRET_KEY:str
+    ALGORITHM:str= "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTE:int=60
     model_config = SettingsConfigDict(
         env_file=".env",
         extra="ignore",

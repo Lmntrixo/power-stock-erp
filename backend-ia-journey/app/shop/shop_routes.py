@@ -1,6 +1,8 @@
 from fastapi import APIRouter,Depends,HTTPException,Header,status
-from app.core.database.dependancies import get_db,get_current_entreprise
+from app.core.database.dependancies import require_roles, get_db,get_current_entreprise
 from app.shop.models import Shop
+from app.users.model import APPUser
+from app.users.schema import RoleEnum
 from app.shop.schemas import ShopCreate,ShopResponse,ShopUpdate
 from app.shop.shop_service import shopService
 from sqlalchemy.orm import Session
@@ -9,7 +11,7 @@ from uuid import UUID as uuid
 router = APIRouter(prefix="/shops",tags=["shops"])
 #creer une boutique
 @router.post("",response_model=ShopResponse,status_code=201)
-def creating_shop(data:ShopCreate,entreprise_id:uuid=Depends(get_current_entreprise),db:Session=Depends(get_db)):
+def creating_shop(data:ShopCreate,current_user:APPUser = Depends(require_roles(RoleEnum.owner)),entreprise_id:uuid=Depends(get_current_entreprise),db:Session=Depends(get_db)):
     try:
         shop= shopService(db).create_shops(data,entreprise_id)
         return shop
@@ -19,7 +21,7 @@ def creating_shop(data:ShopCreate,entreprise_id:uuid=Depends(get_current_entrepr
 @router.get("/{shop_id}",response_model=ShopResponse,status_code=200)
 def shop_byid(shop_id:uuid,entreprise_id:uuid=Depends(get_current_entreprise),db:Session=Depends(get_db)):
     try:
-        shop=shopService(db).shopby_id(entreprise_id,shop_id)
+        shop=shopService(db).shopby_id(shop_id,entreprise_id)
         return shop
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail=str(exc)) from exc
@@ -32,8 +34,8 @@ def get_shop_all(entreprise_id:uuid=Depends(get_current_entreprise),db:Session=D
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail=str(exc)) from exc
 
-@router.patch("/{shop_id}",response_model=ShopResponse,status_code=201)
-def updating_shop(data:ShopUpdate,shop_id:uuid,entreprise_id:uuid=Depends(get_current_entreprise),db:Session=Depends(get_db)):
+@router.patch("/{shop_id}",response_model=ShopResponse,status_code=200)
+def updating_shop(data:ShopUpdate,shop_id:uuid,entreprise_id:uuid=Depends(get_current_entreprise),current_user:APPUser = Depends(require_roles(RoleEnum.owner,RoleEnum.manager)),db:Session=Depends(get_db)):
     try:
         up_shop=shopService(db).updating_shop(data,shop_id,entreprise_id)
         if up_shop is None:                                            # ← LA ligne qui manque
@@ -43,8 +45,8 @@ def updating_shop(data:ShopUpdate,shop_id:uuid,entreprise_id:uuid=Depends(get_cu
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail=str(exc)) from exc
 
 
-@router.delete("",response_model=ShopResponse,status_code=200)
-def delteting_shop(shop_id:uuid,entreprise_id:uuid=Depends(get_current_entreprise),db:Session=Depends(get_db)):
+@router.delete("/{shop_id}",response_model=ShopResponse)
+def delteting_shop(shop_id:uuid,entreprise_id:uuid=Depends(get_current_entreprise),current_user:APPUser = Depends(require_roles(RoleEnum.owner)),db:Session=Depends(get_db)):
     try:
         del_shop = shopService(db).delete_shops(shop_id,entreprise_id)
         return del_shop

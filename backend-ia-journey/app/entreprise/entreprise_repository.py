@@ -12,6 +12,15 @@ class EntrepriseRepository:
             self.db.query(Entreprise).filter(Entreprise.deleted_at.is_(None)).filter(Entreprise.email==email).first()
         )
 
+    def get_by_name(self, name: str):
+        """Recherche une entreprise active par son nom (utile pour verifier l'unicite)."""
+        return (
+            self.db.query(Entreprise)
+            .filter(Entreprise.deleted_at.is_(None))
+            .filter(Entreprise.name == name)
+            .first()
+        )
+
     def create_entreprises(self,data:EntrepriseCreate):
         entreprise = Entreprise(
             name=data.name,
@@ -45,5 +54,18 @@ class EntrepriseRepository:
 
         return entreprise
 
-    
+    def update_entreprise(self, data: EntrepriseUpdate, entreprise_id: uuid) -> Entreprise | None:
+        entreprise = (
+            self.db.query(Entreprise)
+            .filter(Entreprise.id == entreprise_id)
+            .filter(Entreprise.deleted_at.is_(None))
+            .first()
+        )
+        if entreprise is None:
+            return None
+        for key, value in data.model_dump(exclude_unset=True).items():
+            setattr(entreprise, key, value)
+        self.db.commit()
+        self.db.refresh(entreprise)
+        return entreprise
     

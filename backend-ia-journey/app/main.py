@@ -7,9 +7,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.database.connection import engine
 from app.core.database.dependancies import get_db
 from app.core.database.connection import Base
-from app.customers.models import Customer
-from app.categories.models import Category
-from app.products.models import Product
+#from app.customers.models import Customer
+#from app.categories.models import Category
+#from app.products.models import Product
 from app.categories.categorie_routes import router as category_router
 from app.customers.customer_routes import router as customer_router
 from app.products.product_routes import router as product_router
@@ -18,6 +18,8 @@ from app.purchase.purchae_routes import router as purchase_router
 from app.shop.shop_routes import router as  shop_router
 from app.entreprise.entreprise_routes import router as entreprise_router
 from app.users.users_routes import router as users_router
+from app.auth.auth_router import router as auths_router
+from app.users.user_shop_route import router as users_shop_router
 DbSession = Annotated[Session, Depends(get_db)]
 app = FastAPI(title="backend Engineering project")
 
@@ -58,3 +60,5 @@ app.include_router(purchase_router)
 app.include_router(shop_router)
 app.include_router(entreprise_router)
 app.include_router(users_router)
+app.include_router(auths_router)
+app.include_router(users_shop_router)

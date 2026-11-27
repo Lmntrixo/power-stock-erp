@@ -5,8 +5,10 @@ from sqlalchemy.orm import Session
 from app.entreprise.entreprise_service import EntrepriseService
 from fastapi import HTTPException,status    
 from fastapi import APIRouter,Depends
-from app.core.database.dependancies import get_db,get_current_entreprise
+from app.core.database.dependancies import get_db,require_roles,get_current_entreprise
 from uuid import UUID as uuid
+from app.users.schema import RoleEnum
+from app.users.model import APPUser
 
 router = APIRouter(prefix="/entreprises",tags=["entreprises"])
 
@@ -29,7 +31,7 @@ def list_of_entreprise(db:Session=Depends(get_db)):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail=str(exc)) from exc
 
 @router.patch("/me",response_model=EntrepriseUpdate,status_code=201)
-def update_entreprise_route(data:EntrepriseUpdate,db:Session=Depends(get_db),entreprise_id:uuid=Depends(get_current_entreprise)):
+def update_entreprise_route(data:EntrepriseUpdate,db:Session=Depends(get_db),curent_user:APPUser = Depends(require_roles(RoleEnum.owner)), entreprise_id:uuid=Depends(get_current_entreprise)):
     try:
         return EntrepriseService(db).updating_entreprise(data,entreprise_id)
     except ValueError as exc:

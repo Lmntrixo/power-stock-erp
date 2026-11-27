@@ -6,6 +6,7 @@ from app.shop.schemas import ShopCreate
 from app.users.users_service import APPUserService
 from app.users.schema import UserCreate
 #from sqlalchemy import Session
+from app.core.security import hash_password
 def main():
     db = SessionLocal()
     try:
@@ -34,11 +35,12 @@ def main():
             data=UserCreate(
                 name="Owner Test",
                 phone="+237611111111",
+                password="test1234",
                 email=None,
-                role="manager",
+                role="owner",
                 is_active=True,
             ),
-            password_hash="PENDING_SPRINT_2",   # ← placeholder explicite
+            password_hash=hash_password("test1234"),   # ← placeholder explicite
         )
 
         db.commit()
