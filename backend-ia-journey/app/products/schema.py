@@ -1,24 +1,62 @@
-from pydantic import BaseModel, Field, ConfigDict
-from app.core.database.connection import Base
-from datetime import datetime
+from uuid import UUID
+from decimal import Decimal
+from typing import Optional
+from pydantic import BaseModel, Field, ConfigDict, field_validator
+
+
+def _empty_to_none(v):
+    if isinstance(v, str) and v.strip() == "":
+        return None
+    return v
+
 
 class ProductCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=255)
+    sku: str = Field(..., min_length=1, max_length=100)
+    unit: str = Field(..., min_length=1, max_length=50)
+    sale_price: Decimal = Field(..., ge=0)
+    purchase_price: Decimal = Field(0, ge=0)
+    alert_threshold: Decimal = Field(0, ge=0)
+    category_id: Optional[UUID] = None
+    barcode: Optional[str] = Field(None, max_length=100)
+    description: Optional[str] = None
+    image_url: Optional[str] = Field(None, max_length=500)
+    is_active: bool = True
+
+    model_config = ConfigDict(extra="forbid")
+    _v_cat = field_validator("category_id", mode="before")(_empty_to_none)
+
+
+class ProductUpdate(BaseModel):
+    name: Optional[str] = Field(None, min_length=1, max_length=255)
+    sku: Optional[str] = Field(None, min_length=1, max_length=100)
+    unit: Optional[str] = Field(None, min_length=1, max_length=50)
+    sale_price: Optional[Decimal] = Field(None, ge=0)
+    purchase_price: Optional[Decimal] = Field(None, ge=0)
+    alert_threshold: Optional[Decimal] = Field(None, ge=0)
+    category_id: Optional[UUID] = None
+    barcode: Optional[str] = Field(None, max_length=100)
+    description: Optional[str] = None
+    image_url: Optional[str] = Field(None, max_length=500)
+    is_active: Optional[bool] = None
+
+    model_config = ConfigDict(extra="forbid")
+    _v_cat = field_validator("category_id", mode="before")(_empty_to_none)
+
+
+class ProductResponse(BaseModel):
+    id: UUID
+    entreprise_id: UUID
+    category_id: Optional[UUID] = None
     name: str
-    description: str
     sku: str
-    unit_price: float
-    stock_quantity: int
-    categorie_id: int
-
-    model_config =ConfigDict(extra="forbid")
-
-class ProductResponse(ProductCreate):
-    id: int
-    created_at: datetime
-    updated_at: datetime
+    barcode: Optional[str] = None
+    unit: str
+    sale_price: Decimal
+    purchase_price: Decimal
+    alert_threshold: Decimal
+    description: Optional[str] = None
+    image_url: Optional[str] = None
     is_active: bool
-    stock_quantity: int
-    categorie_id: int
-
 
     model_config = ConfigDict(from_attributes=True)

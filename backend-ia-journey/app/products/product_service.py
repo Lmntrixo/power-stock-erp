@@ -1,28 +1,48 @@
-from app.products.product_repository import ProductRepsitory
-from app.products.schema import ProductCreate
-from app.products.models import Product
+from uuid import UUID
+from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.categories.category_repository import CategoryRepository
+from app.products.models import Product
+from app.products.product_repository import ProductRepository
+from app.products.schema import ProductCreate, ProductUpdate
+
+
 class ProductService:
-    def __init__(self,db:Session,repository:ProductRepsitory):
-        self.db=db
-        self.repository=repository        
+    def __init__(self, db: Session):
+        self.db = db
+        self.repo = ProductRepository(db)
+        self.category_repo = CategoryRepository(db)
 
-    def create_Product(self,data:ProductCreate):
-        existing_product = self.repository.get_by_sku(data.sku)
-        if existing_product:
-            raise ValueError(" un produit avec ce sku est deja cree en base donnees ")
-        product = Product(
-            name=data.name,
-            description=data.description,
-            sku=data.sku,
-            unit_price=data.unit_price,
-            stock_quantity=data.stock_quantity,
-            categorie_id=data.categorie_id
+    def create(self, data: ProductCreate, entreprise_id: UUID) -> Product:
+        if self.repo.get_by_sku(data.sku, entreprise_id):
+            raise HTTPException(409, "Un produit avec ce SKU existe déjà")
+        if data.category_id is not None:
+            if self.category_repo.get_by_id(data.category_id, entreprise_id) is None:
+                raise HTTPException(404, "Catégorie introuvable")
+        return self.repo.create(data, entreprise_id)
 
+    def list_all(self, entreprise_id: UUID, q: str | None = None, skip: int = 0, limit: int = 100):
+        return self.repo.list_all(entreprise_id, q=q, skip=skip, limit=limit)
 
-        ) 
-        return self.repository.add(product)
+    def get_by_id(self, product_id: UUID, entreprise_id: UUID) -> Product:
+        p = self.repo.get_by_id(product_id, entreprise_id)
+        if p is None:
+            raise HTTPException(404, "Produit introuvable")
+        return p
 
-    def get_all_products(self)->list[Product]:
-        return self.repository.get_all_product()
+    def update(self, product_id: UUID, entreprise_id: UUID, data: ProductUpdate) -> Product:
+        product = self.repo.get_by_id(product_id, entreprise_id)
+        if product is None:
+            raise HTTPException(404, "Produit introuvable")
+        if data.sku is not None and data.sku != product.sku:
+            if self.repo.get_by_sku(data.sku, entreprise_id, exclude_id=product_id):
+                raise HTTPException(409, "Un produit avec ce SKU existe déjà")
+        if data.category_id is not None:
+            if self.category_repo.get_by_id(data.category_id, entreprise_id) is None:
+                raise HTTPException(404, "Catégorie introuvable")
+        return self.repo.update(product_id, entreprise_id, data)
+
+    def delete(self, product_id: UUID, entreprise_id: UUID) -> None:
+        if not self.repo.delete(product_id, entreprise_id):
+            raise HTTPException(404, "Produit introuvable")

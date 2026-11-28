@@ -8,16 +8,11 @@ from alembic import context
 #---------Import des de Base et du model et de DATABASEURL
 from app.core.database.connection import settings, DATABASE_URL, engine
 from app.core.database.connection import Base
-from app.customers.models import Customer
-from app.categories import models
-from app.products import models
-from app.suppliers import models
-from app.purchase import models
-from app.orders import models
-from app.stock_movements import models
 from app.entreprise import models
 from app.shop import models
 from app.users import model
+import app.categories.models
+from app.products import models
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
