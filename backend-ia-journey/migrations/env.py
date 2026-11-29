@@ -16,6 +16,7 @@ from app.products import models
 from app.suppliers import models
 from app.customers import models
 from app.stock_movements import models
+from app.purchase import models
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

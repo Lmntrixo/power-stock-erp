@@ -8,7 +8,7 @@ from app.products.product_repository import ProductRepository
 from app.shop.shop_repository import ShopRepository
 from app.stock_movements.models import StockMovement
 from app.stock_movements.schema import (
-    MANUAL_TYPES,
+    #MANUAL_TYPES,
     MovementType,
     StockMovementCreate,
 )
@@ -39,6 +39,7 @@ class StockService:
         reason: str | None = None,
         created_by: UUID | None = None,
         occurred_at: datetime | None = None,
+        commit: bool = True, # Nouveau: pour les transactions parentes
     ) -> StockMovement:
         # --- Regles globales ---
         if quantity == 0:
@@ -69,14 +70,7 @@ class StockService:
                 raise HTTPException(400, "Un retour fournisseur necessite reference_type et reference_id")
             if quantity >= 0:
                 raise HTTPException(400, "Un retour fournisseur doit avoir une quantite negative")
-        elif movement_type in {MovementType.purchase_receipt, MovementType.sale,
-                                MovementType.transfer_in, MovementType.transfer_out}:
-            # Types internes : reserves aux services Achats/Ventes/Transferts (Sprint 5-7)
-            raise HTTPException(
-                400,
-                f"Le type '{movement_type.value}' ne peut pas etre cree manuellement. "
-                "Utilisez l'API dediee (ventes, achats, transferts).",
-            )
+        
 
         data = {
             "entreprise_id": entreprise_id,
@@ -93,7 +87,7 @@ class StockService:
         if occurred_at is not None:
             data["occurred_at"] = occurred_at
 
-        return self.repo.create(data)
+        return self.repo.create(data, commit=commit) #<- passe le flag
 
     def get_stock(
         self,

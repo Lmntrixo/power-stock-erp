@@ -11,11 +11,31 @@ class StockRepository:
     def __init__(self, db: Session):
         self.db = db
 
-    def create(self, data: dict) -> StockMovement:
+    def create(self, data: dict, commit: bool =True) -> StockMovement:
+       
+        """INSERT un mouvement de stock.
+    
+        Args:
+        data: dict des champs du mouvement
+        commit: 
+            - True (défaut) : commit immédiat (cas normal, route publique)
+            - False : flush seulement (transaction parente, ex: PurchaseService.receive)
+              → le caller fait le commit final
+    
+        ANALOGIE :
+        commit=True  → "paie cette facture tout de suite"
+        commit=False → "garde la facture prête, je te dis quand payer"
+        """
+
         movement = StockMovement(**data)
         self.db.add(movement)
-        self.db.commit()
-        self.db.refresh(movement)
+        if commit:
+            self.db.commit()
+            self.db.refresh() #refresh sur le commit
+        else:
+            self.db.flush()
+            # pas de refresh en mode transaction : les colonnes server_default
+            # (comme occurred_at = now()) ne sont pas encore résolues côté session 
         return movement
 
     def list_movements(

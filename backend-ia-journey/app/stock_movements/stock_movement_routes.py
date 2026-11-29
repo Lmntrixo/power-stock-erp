@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database.dependancies import get_db, get_current_entreprise, require_roles
 from app.stock_movements.schema import (
+    MANUAL_TYPES,
     MovementType,
     StockMovementCreate,
     StockMovementResponse,
@@ -26,6 +27,19 @@ def create_stock_movement(
     current_user: APPUser = Depends(require_roles(RoleEnum.owner, RoleEnum.manager)),
     db: Session = Depends(get_db),
 ):
+
+    # === VALIDATION HTTP (pas metier) : types autorises en public ===
+    # PurchaseService, SalesService, TransferService appellent
+    # StockService.create_movement EN INTERNE et peuvent utiliser
+    # purchase_receipt, sale, transfer_in, transfer_out.
+    # Mais l'API PUBLIQUE n'accepte QUE les types manuels.
+    if data.movement_type not in MANUAL_TYPES:
+        raise HTTPException(
+            400,
+            f"Le type '{data.movement_type.value}' ne peut pas etre cree manuellement. "
+            "Utilisez l'API dediee (ventes, achats, transferts).",
+        )
+
     return StockService(db).create_movement(
         entreprise_id=entreprise_id,
         shop_id=data.shop_id,
