@@ -11,6 +11,10 @@ from app.users.user_shop_route import router as users_shop_router
 
 from app.categories.category_routes import router as category_router
 from app.products.product_routes import router as products_router
+from app.suppliers.supplier_routes import router as suppliers_router
+from app.customers.customer_routes import router as customers_router
+from app.stock_movements.stock_movement_routes import router as stock_movement_router
+
 app = FastAPI(title="backend Engineering project")
 
 
@@ -43,3 +47,6 @@ app.include_router(auths_router)
 app.include_router(users_shop_router)
 app.include_router(category_router)
 app.include_router(products_router)
+app.include_router(suppliers_router)
+app.include_router(customers_router)
+app.include_router(stock_movement_router)

@@ -1,0 +1,83 @@
+from uuid import UUID
+from datetime import datetime
+from sqlalchemy import func, and_
+from sqlalchemy.orm import Session
+
+from app.products.models import Product
+from app.stock_movements.models import StockMovement
+
+
+class StockRepository:
+    def __init__(self, db: Session):
+        self.db = db
+
+    def create(self, data: dict) -> StockMovement:
+        movement = StockMovement(**data)
+        self.db.add(movement)
+        self.db.commit()
+        self.db.refresh(movement)
+        return movement
+
+    def list_movements(
+        self,
+        entreprise_id: UUID,
+        shop_id: UUID | None = None,
+        product_id: UUID | None = None,
+        movement_type: str | None = None,
+        from_date: datetime | None = None,
+        to_date: datetime | None = None,
+        skip: int = 0,
+        limit: int = 100,
+    ) -> tuple[list[StockMovement], int]:
+        query = (
+            self.db.query(StockMovement)
+            .filter(StockMovement.entreprise_id == entreprise_id)
+            .filter(StockMovement.deleted_at.is_(None))
+        )
+        if shop_id is not None:
+            query = query.filter(StockMovement.shop_id == shop_id)
+        if product_id is not None:
+            query = query.filter(StockMovement.product_id == product_id)
+        if movement_type is not None:
+            query = query.filter(StockMovement.movement_type == movement_type)
+        if from_date is not None:
+            query = query.filter(StockMovement.occurred_at >= from_date)
+        if to_date is not None:
+            query = query.filter(StockMovement.occurred_at <= to_date)
+        total = query.count()
+        items = (
+            query.order_by(StockMovement.occurred_at.desc())
+            .offset(skip)
+            .limit(limit)
+            .all()
+        )
+        return items, total
+
+    def get_stock_for_shop(
+        self,
+        shop_id: UUID,
+        entreprise_id: UUID,
+        product_id: UUID | None = None,
+    ) -> list[dict]:
+        """Retourne [{product_id, product_name, sku, unit, quantity, alert_threshold}]"""
+        query = (
+            self.db.query(
+                Product.id.label("product_id"),
+                Product.name.label("product_name"),
+                Product.sku.label("sku"),
+                Product.unit.label("unit"),
+                Product.alert_threshold.label("alert_threshold"),
+                func.coalesce(func.sum(StockMovement.quantity), 0).label("quantity"),
+            )
+            .join(StockMovement, StockMovement.product_id == Product.id)
+            .filter(StockMovement.shop_id == shop_id)
+            .filter(StockMovement.entreprise_id == entreprise_id)
+            .filter(StockMovement.deleted_at.is_(None))
+            .filter(Product.deleted_at.is_(None))
+        )
+        if product_id is not None:
+            query = query.filter(Product.id == product_id)
+        rows = query.group_by(
+            Product.id, Product.name, Product.sku, Product.unit, Product.alert_threshold
+        ).all()
+        return [dict(r._mapping) for r in rows]
