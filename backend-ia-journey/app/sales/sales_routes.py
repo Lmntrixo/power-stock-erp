@@ -1,0 +1,116 @@
+from uuid import UUID
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.orm import Session
+
+from app.core.database.dependancies import get_db, get_current_entreprise, require_roles
+from app.sales.sales_services import SalesService
+from app.sales.schema import (
+    SalesOrderCreate,
+    SalesOrderUpdate,
+    SalesOrderRead,
+)
+from app.users.model import APPUser
+from app.users.schema import RoleEnum
+
+
+router = APIRouter(prefix="/sales", tags=["sales"])
+
+# Tous les roles peuvent gerer les ventes (le cashier est a la caisse).
+_ALL_SELLERS = (RoleEnum.owner, RoleEnum.manager, RoleEnum.cashier)
+
+
+# =========================================================================
+# CREATE - Ouvrir un panier (statut draft, pas de stock modifie)
+# =========================================================================
+@router.post("", response_model=SalesOrderRead, status_code=201)
+def create_sale(
+    data: SalesOrderCreate,
+    entreprise_id: UUID = Depends(get_current_entreprise),
+    current_user: APPUser = Depends(require_roles(*_ALL_SELLERS)),
+    db: Session = Depends(get_db),
+):
+    """Cree une vente en brouillon (panier en cours).
+    Le stock n'est PAS touche. Le stock sortira au confirm.
+    
+    ANALOGIE : le caissier ouvre un ticket de caisse.
+    """
+    return SalesService(db).create(data, entreprise_id, current_user.id)
+
+
+# =========================================================================
+# LIST - Toutes les ventes (avec filtres)
+# =========================================================================
+@router.get("", response_model=list[SalesOrderRead], status_code=200)
+def list_sales(
+    shop_id: UUID | None = Query(None, description="Filtre par boutique"),
+    customer_id: UUID | None = Query(None, description="Filtre par client"),
+    status: str | None = Query(None, description="Filtre par statut"),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
+    entreprise_id: UUID = Depends(get_current_entreprise),
+    current_user: APPUser = Depends(require_roles(*_ALL_SELLERS)),
+    db: Session = Depends(get_db),
+):
+    """Liste les ventes, triees par date de creation decroissante."""
+    return SalesService(db).list_all(
+        entreprise_id,
+        shop_id=shop_id,
+        customer_id=customer_id,
+        status=status,
+        skip=skip,
+        limit=limit,
+    )
+
+
+# =========================================================================
+# GET - Detail d'une vente (avec items et payments)
+# =========================================================================
+@router.get("/{order_id}", response_model=SalesOrderRead, status_code=200)
+def get_sale(
+    order_id: UUID,
+    entreprise_id: UUID = Depends(get_current_entreprise),
+    current_user: APPUser = Depends(require_roles(*_ALL_SELLERS)),
+    db: Session = Depends(get_db),
+):
+    """Retourne une vente avec ses lignes et ses paiements."""
+    return SalesService(db).get_by_id(order_id, entreprise_id)
+
+
+# =========================================================================
+# UPDATE - Modifier un panier (uniquement en draft)
+# =========================================================================
+@router.patch("/{order_id}", response_model=SalesOrderRead, status_code=200)
+def update_sale(
+    order_id: UUID,
+    data: SalesOrderUpdate,
+    entreprise_id: UUID = Depends(get_current_entreprise),
+    current_user: APPUser = Depends(require_roles(*_ALL_SELLERS)),
+    db: Session = Depends(get_db),
+):
+    """Modifie une vente en brouillon. Refuse si statut != draft.
+    ANALOGIE : le caissier retire un article du panier avant validation.
+    """
+    return SalesService(db).update(order_id, entreprise_id, data)
+
+
+# =========================================================================
+# CONFIRM - Valider la vente -> LE STOCK SORT
+# =========================================================================
+@router.post("/{order_id}/confirm", response_model=SalesOrderRead, status_code=200)
+def confirm_sale(
+    order_id: UUID,
+    entreprise_id: UUID = Depends(get_current_entreprise),
+    current_user: APPUser = Depends(require_roles(*_ALL_SELLERS)),
+    db: Session = Depends(get_db),
+):
+    """Valide la vente. CREE UN MOUVEMENT DE STOCK PAR LIGNE.
+    
+    TRANSACTION ATOMIQUE :
+      1. Verifie que tous les produits ont assez de stock (avant tout mouvement)
+      2. Cree les mouvements 'sale' (negatifs) sans commit
+      3. Commit unique a la fin
+    
+    ANALOGIE : le caissier appuie sur "valider". C'est a ce moment
+    que la marchandise est consideree comme sortie du stock.
+    """
+    return SalesService(db).confirm(order_id, entreprise_id, current_user.id)
