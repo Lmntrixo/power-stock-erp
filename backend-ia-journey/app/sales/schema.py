@@ -95,3 +95,23 @@ class SalesOrderRead(BaseModel):
     payments: list[PaymentRead] = []
 
     model_config = ConfigDict(from_attributes=True)
+
+class SaleProfitRead(BaseModel):
+    """Calcul du benefice d'une vente (Sprint 7 bloc C).
+    
+    ANALOGIE : "combien j'ai gagne sur cette vente ?"
+    
+    Formule :
+      revenue = subtotal - discount_global       (ce que le client paie pour la marchandise)
+      cost    = SUM(unit_cost * quantity)         (ce que la marchandise m'a coute)
+      profit  = revenue - cost
+    
+    La taxe n'entre pas dans le benefice (c'est de l'argent collecte
+    pour l'Etat, pas pour le commercant).
+    """
+    order_id: UUID
+    order_number: str
+    revenue: Decimal        # subtotal - discount_amount
+    cost: Decimal           # SUM(unit_cost * quantity)
+    profit: Decimal         # revenue - cost
+    margin_percent: Decimal # (profit / revenue) * 100, 0 si revenue=0

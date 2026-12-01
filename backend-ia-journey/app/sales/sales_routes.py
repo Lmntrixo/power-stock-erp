@@ -8,6 +8,9 @@ from app.sales.schema import (
     SalesOrderCreate,
     SalesOrderUpdate,
     SalesOrderRead,
+    PaymentCreate,
+    PaymentRead,
+    SaleProfitRead,
 )
 from app.users.model import APPUser
 from app.users.schema import RoleEnum
@@ -114,3 +117,70 @@ def confirm_sale(
     que la marchandise est consideree comme sortie du stock.
     """
     return SalesService(db).confirm(order_id, entreprise_id, current_user.id)
+
+
+##gerer les payemet des ventes
+
+# =========================================================================
+# PAYMENT - Ajouter un paiement
+# =========================================================================
+@router.post("/{order_id}/payments", response_model=PaymentRead, status_code=201)
+def add_payment(
+    order_id: UUID,
+    data: PaymentCreate,
+    entreprise_id: UUID = Depends(get_current_entreprise),
+    current_user: APPUser = Depends(require_roles(*_ALL_SELLERS)),
+    db: Session = Depends(get_db),
+):
+    """Ajoute un paiement et met a jour le statut de la vente.
+    
+    - 'confirmed' + paiement total -> 'paid'
+    - 'confirmed' + paiement partiel -> 'partially_paid'
+    - 'partially_paid' + paiement complementaire -> 'paid' si total atteint
+    
+    Le cashier peut encaisser (c'est son travail).
+    """
+    return SalesService(db).add_payment(
+        order_id, entreprise_id, data, current_user.id
+    )
+
+
+# =========================================================================
+# CANCEL - Annuler une vente
+# =========================================================================
+@router.post("/{order_id}/cancel", response_model=SalesOrderRead, status_code=200)
+def cancel_sale(
+    order_id: UUID,
+    entreprise_id: UUID = Depends(get_current_entreprise),
+    # Annulation : owner + manager seulement. Le cashier ne peut PAS annuler
+    # (il doit appeler son responsable pour une annulation).
+    current_user: APPUser = Depends(require_roles(RoleEnum.owner, RoleEnum.manager)),
+    db: Session = Depends(get_db),
+):
+    """Annule une vente.
+    
+    - draft -> cancelled (simple)
+    - confirmed avec amount_paid=0 -> cancelled + mouvements 'customer_return'
+    - paid OU amount_paid>0 -> 400 (remboursement manuel)
+    
+    ANALOGIE : un responsable valide l'annulation. Le cashier seul ne peut pas.
+    """
+    return SalesService(db).cancel(order_id, entreprise_id, current_user.id)
+
+
+# =========================================================================
+# PROFIT - Calcul du benefice d'une vente
+# =========================================================================
+@router.get("/{order_id}/profit", response_model=SaleProfitRead, status_code=200)
+def get_sale_profit(
+    order_id: UUID,
+    entreprise_id: UUID = Depends(get_current_entreprise),
+    # Benefice : owner + manager uniquement (le cashier n'a pas a voir les marges)
+    current_user: APPUser = Depends(require_roles(RoleEnum.owner, RoleEnum.manager)),
+    db: Session = Depends(get_db),
+):
+    """Calcule le benefice d'une vente confirmee ou payee.
+    
+    profit = (subtotal - discount_global) - SUM(unit_cost * quantity)
+    """
+    return SalesService(db).get_profit(order_id, entreprise_id)

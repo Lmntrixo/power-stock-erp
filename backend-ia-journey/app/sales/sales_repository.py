@@ -1,8 +1,9 @@
 from uuid import UUID
 from sqlalchemy import func
 from sqlalchemy.orm import Session
+from decimal import Decimal
 
-from app.sales.models import SalesOrder, OrderItem
+from app.sales.models import Payment, SalesOrder, OrderItem
 
 
 class SalesRepository:
@@ -68,3 +69,40 @@ class SalesRepository:
             .scalar()
         ) or 0
         return f"SO-{year}-{(count + 1):04d}"
+
+##methode pou gerer le payement
+
+    def add_payment(self, order_id: UUID, entreprise_id: UUID, data: dict) -> Payment:
+        """INSERT un paiement sur une vente.
+        
+        Commit immediat : un paiement est une entite independante,
+        pas de transaction parente (contrairement a SalesService.confirm
+        ou PurchaseService.receive qui doivent etre atomiques).
+        """
+        from app.sales.models import Payment
+        payment = Payment(
+            entreprise_id=entreprise_id,
+            order_id=order_id,
+            **data,
+        )
+        self.db.add(payment)
+        self.db.commit()
+        self.db.refresh(payment)
+        return payment
+
+
+    def sum_confirmed_payments(self, order_id: UUID) -> Decimal:
+        """Somme des paiements confirmes pour une vente.
+        
+        Seuls les paiements 'confirmed' comptent. 'pending' et 'failed'
+        sont exclus : un MoMo en attente n'est pas encore de l'argent recu.
+        """
+        from decimal import Decimal
+        from app.sales.models import Payment
+        total = (
+            self.db.query(func.coalesce(func.sum(Payment.amount), 0))
+            .filter(Payment.order_id == order_id)
+            .filter(Payment.status == "confirmed")
+            .scalar()
+        )
+        return Decimal(str(total)) if total is not None else Decimal("0")

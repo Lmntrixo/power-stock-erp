@@ -1,14 +1,14 @@
 from uuid import UUID
-from decimal import Decimal
+from decimal import Decimal,ROUND_HALF_UP
 from datetime import datetime, timezone
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.customers.customer_repository import CustomerRepository
 from app.products.product_repository import ProductRepository
-from app.sales.models import SalesOrder, OrderItem
+from app.sales.models import Payment, SalesOrder, OrderItem
 from app.sales.sales_repository import SalesRepository
-from app.sales.schema import SalesOrderCreate, SalesOrderUpdate
+from app.sales.schema import PaymentCreate, SalesOrderCreate, SalesOrderUpdate
 from app.shop.shop_repository import ShopRepository
 from app.stock_movements.schema import MovementType
 from app.stock_movements.stock_movement_services import StockService
@@ -264,3 +264,245 @@ class SalesService:
 
     def list_all(self, entreprise_id: UUID, **filters):
         return self.repo.list_all(entreprise_id, **filters)
+
+####methodes pour le payement
+
+    def add_payment(
+        self,
+        order_id: UUID,
+        entreprise_id: UUID,
+        data: PaymentCreate,
+        received_by: UUID,
+    ) -> Payment:
+        """Ajoute un paiement et met a jour le statut de la vente.
+        
+        ANALOGIE : le client donne un billet de 5000, tu l'encaisses.
+        Si c'etait le dernier paiement, la vente passe a 'paid'.
+        
+        REGLES :
+        - Seule une vente 'confirmed' ou 'partially_paid' peut recevoir un paiement
+            (pas de paiement sur draft/cancelled/paid)
+        - Le montant ne peut pas depasser le reste a payer (decision D2 = A)
+        - Le paiement est cree en statut 'confirmed' (decision D1 = A)
+        - La vente passe a 'paid' si amount_paid >= total_amount
+        """
+        from app.sales.models import Payment
+        from app.sales.schema import PaymentCreate
+        from datetime import datetime, timezone
+        
+        order = self.repo.get_by_id(order_id, entreprise_id)
+        if order is None:
+            raise HTTPException(404, "Vente introuvable")
+        
+        # 1. Verifie le statut : on ne paie que sur une vente confirmee
+        if order.status not in ("confirmed", "partially_paid"):
+            raise HTTPException(
+                400,
+                f"Impossible d'ajouter un paiement sur une vente en statut '{order.status}'. "
+                "Seuls 'confirmed' et 'partially_paid' sont payables.",
+            )
+        
+        # 2. Verifie que le montant ne depasse pas le reste a payer (D2 = A)
+        remaining = order.total_amount - order.amount_paid
+        if data.amount > remaining:
+            raise HTTPException(
+                400,
+                f"Montant superieur au reste a payer (reste={remaining}, recu={data.amount}). "
+                "Encaissez le montant exact et rendez la monnaie manuellement.",
+            )
+        
+        # 3. Cree le paiement en statut 'confirmed' (D1 = A)
+        payment = self.repo.add_payment(order_id, entreprise_id, {
+            "shop_id": order.shop_id,
+            "method": data.method,
+            "amount": data.amount,
+            "provider_ref": data.provider_ref,
+            "status": "confirmed",
+            "paid_at": datetime.now(timezone.utc),
+            "received_by": received_by,
+        })
+        
+        # 4. Recalcule amount_paid et met a jour le statut
+        order.amount_paid = self.repo.sum_confirmed_payments(order_id)
+        
+        if order.amount_paid >= order.total_amount:
+            order.status = "paid"
+        elif order.amount_paid > Decimal("0"):
+            order.status = "partially_paid"
+        # else : deja 'confirmed', on ne change rien
+        
+        self.db.commit()
+        self.db.refresh(order)
+        return payment
+
+    #cancel pour annuler la vente
+
+    def cancel(self, order_id: UUID, entreprise_id: UUID, current_user: UUID) -> SalesOrder:
+        """Annule une vente.
+        
+        ANALOGIE : le client change d'avis (ou erreur de caisse).
+        
+        REGLES :
+        - Si 'draft' : simple passage a 'cancelled' (aucun mouvement, aucun paiement)
+        - Si 'confirmed'/'partially_paid' avec amount_paid=0 : 
+            -> cree des mouvements 'customer_return' (annule la sortie de stock)
+            -> statut 'cancelled'
+        - Si 'paid' ou amount_paid>0 : REFUSE (remboursement manuel, decision D3 = A)
+        
+        ATOMICITE : comme confirm, tout ou rien.
+        """
+        order = self.repo.get_by_id(order_id, entreprise_id)
+        if order is None:
+            raise HTTPException(404, "Vente introuvable")
+        
+        if order.status == "cancelled":
+            raise HTTPException(400, "Vente deja annulee")
+        
+        if order.status == "paid" or order.amount_paid > Decimal("0"):
+            raise HTTPException(
+                400,
+                "Impossible d'annuler une vente avec paiements. "
+                "Effectuez un remboursement manuel via la caisse.",
+            )
+        
+        if order.status == "draft":
+            # Cas simple : aucun mouvement n'a ete cree
+            order.status = "cancelled"
+            self.db.commit()
+            self.db.refresh(order)
+            return order
+        
+        # Cas 'confirmed' : on doit annuler les mouvements de stock
+        # ANALOGIE : le client rapporte la marchandise, on la remet en rayon.
+        try:
+            for item in order.items:
+                # Mouvement 'customer_return' (entree positive) : compense le 'sale' negatif
+                self.stock_service.create_movement(
+                    entreprise_id=entreprise_id,
+                    shop_id=order.shop_id,
+                    product_id=item.product_id,
+                    movement_type=MovementType.customer_return,
+                    quantity=item.quantity,           # POSITIVE (retour au stock)
+                    unit_cost=item.unit_cost,
+                    reference_type="sales_order_cancel",
+                    reference_id=order.id,
+                    reason=f"Annulation vente {order.order_number}",
+                    created_by=current_user,
+                    commit=False,
+                )
+            
+            order.status = "cancelled"
+            self.db.commit()
+            self.db.refresh(order)
+            return order
+        
+        except Exception:
+            self.db.rollback()
+            raise
+    # methode pour calculer le profit d'une vente
+
+    def cancel(self, order_id: UUID, entreprise_id: UUID, current_user: UUID) -> SalesOrder:
+        """Annule une vente.
+        
+        ANALOGIE : le client change d'avis (ou erreur de caisse).
+        
+        REGLES :
+        - Si 'draft' : simple passage a 'cancelled' (aucun mouvement, aucun paiement)
+        - Si 'confirmed'/'partially_paid' avec amount_paid=0 : 
+            -> cree des mouvements 'customer_return' (annule la sortie de stock)
+            -> statut 'cancelled'
+        - Si 'paid' ou amount_paid>0 : REFUSE (remboursement manuel, decision D3 = A)
+        
+        ATOMICITE : comme confirm, tout ou rien.
+        """
+        order = self.repo.get_by_id(order_id, entreprise_id)
+        if order is None:
+            raise HTTPException(404, "Vente introuvable")
+        
+        if order.status == "cancelled":
+            raise HTTPException(400, "Vente deja annulee")
+        
+        if order.status == "paid" or order.amount_paid > Decimal("0"):
+            raise HTTPException(
+                400,
+                "Impossible d'annuler une vente avec paiements. "
+                "Effectuez un remboursement manuel via la caisse.",
+            )
+        
+        if order.status == "draft":
+            # Cas simple : aucun mouvement n'a ete cree
+            order.status = "cancelled"
+            self.db.commit()
+            self.db.refresh(order)
+            return order
+        
+        # Cas 'confirmed' : on doit annuler les mouvements de stock
+        # ANALOGIE : le client rapporte la marchandise, on la remet en rayon.
+        try:
+            for item in order.items:
+                # Mouvement 'customer_return' (entree positive) : compense le 'sale' negatif
+                self.stock_service.create_movement(
+                    entreprise_id=entreprise_id,
+                    shop_id=order.shop_id,
+                    product_id=item.product_id,
+                    movement_type=MovementType.customer_return,
+                    quantity=item.quantity,           # POSITIVE (retour au stock)
+                    unit_cost=item.unit_cost,
+                    reference_type="sales_order_cancel",
+                    reference_id=order.id,
+                    reason=f"Annulation vente {order.order_number}",
+                    created_by=current_user,
+                    commit=False,
+                )
+            
+            order.status = "cancelled"
+            self.db.commit()
+            self.db.refresh(order)
+            return order
+        
+        except Exception:
+            self.db.rollback()
+            raise
+
+    def get_profit(self, order_id: UUID, entreprise_id: UUID) -> dict:
+        """Calcule le benefice d'une vente.
+        
+        ANALOGIE : "combien j'ai gagne sur cette vente ?"
+        
+        On ne calcule le benefice que sur les ventes confirmees ou payees
+        (draft : rien n'est vendu ; cancelled : rien n'a ete gagne).
+        
+        Formule :
+        revenue = subtotal - discount_global
+        cost    = SUM(unit_cost * quantity)
+        profit  = revenue - cost
+        """
+        order = self.repo.get_by_id(order_id, entreprise_id)
+        if order is None:
+            raise HTTPException(404, "Vente introuvable")
+        
+        if order.status not in ("confirmed", "partially_paid", "paid"):
+            raise HTTPException(
+                400,
+                f"Pas de benefice sur une vente en statut '{order.status}'",
+            )
+        
+        revenue = (order.subtotal - order.discount_amount).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        cost = sum(
+            (item.unit_cost * item.quantity for item in order.items),
+            Decimal("0"),
+        ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        profit = (revenue - cost).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        margin_percent = (
+            (profit / revenue * Decimal("100")).quantize(Decimal("0.01"))
+            if revenue > 0 else Decimal("0")
+        )
+        
+        return {
+            "order_id": order.id,
+            "order_number": order.order_number,
+            "revenue": revenue,
+            "cost": cost,
+            "profit": profit,
+            "margin_percent": margin_percent,
+        }
