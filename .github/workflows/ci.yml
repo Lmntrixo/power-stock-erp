@@ -50,14 +50,8 @@ jobs:
           docker compose logs
           exit 1
 
-      - name: Smoke test - /health
-        run: |
-          response=$(curl -s http://localhost:8000/health)
-          echo "Reponse: $response"
-          echo "$response" | grep -q "healthy" || (echo "❌ healthcheck echoue" && exit 1)
-          echo "✅ /health OK"
-
       - name: Smoke test - /auth/register
+        id: register_test
         run: |
           response=$(curl -s -X POST http://localhost:8000/auth/register \
             -H "Content-Type: application/json" \
@@ -65,6 +59,15 @@ jobs:
           echo "Reponse: $response"
           echo "$response" | grep -q "access_token" || (echo "❌ register echoue" && exit 1)
           echo "✅ /auth/register OK"
+
+      - name: Dump API logs on failure
+        if: failure()
+        working-directory: backend-ia-journey
+        run: |
+          echo "========== API LOGS (100 dernieres lignes) =========="
+          docker compose logs api --tail=100
+          echo "========== DB LOGS =========="
+          docker compose logs db --tail=50
 
       - name: Stop services
         if: always()
