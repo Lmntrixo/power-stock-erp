@@ -5,7 +5,6 @@ from typing import Optional
 from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     TEST_ENTERPRISE_ID: Optional[UUID]=None
-    DB_PASSWORD: str
     DATABASE_URL: str
     SECRET_KEY:str
     ALGORITHM:str= "HS256"

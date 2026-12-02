@@ -1,0 +1,18 @@
+# Fichiers a NE PAS copier dans l'image (gain de taille + securite)
+.git
+.gitignore
+.venv
+venv
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache
+.mypy_cache
+.env
+.env.*
+!.env.example
+tests/
+scripts/seed.py
+*.md
+!README.md

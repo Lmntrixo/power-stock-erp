@@ -27,7 +27,7 @@ app.add_middleware(
     allow_headers=["*"]
 )
 
-@app.get("/heal")
+@app.get("/health")
 def health_check():
     try:
         with engine.connect() as connection:

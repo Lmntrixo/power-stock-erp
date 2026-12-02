@@ -1,3 +1,10 @@
+# ============================================================
+# Docker Compose : orchestre les services (API + PostgreSQL)
+# ============================================================
+# ANALOGIE : le chef d'orchestre qui fait jouer l'API et la DB ensemble.
+# Lance les 2 avec : docker compose up
+# ============================================================
+
 services:
   db:
     image: postgres:16-alpine
@@ -12,14 +19,41 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - postgres_data:/var/data/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql/data
 
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U backend_user -d backend_db"]
       interval: 5s
       timeout: 5s
       retries: 5
-      #start_period: 30s
+      start_period: 30s #on laisse 30 a postgres pour demaarer au 1er init
+
+# --------------Service API(FastAPI)----------------
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: stock_api
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      # L'API se connecte a postgres via le NOM DU SERVICE "db"
+      #(Docker Compose cree un reseau interne avec resolution dNS par nom)
+      DATABASE_URL: postgresql+psycopg://backend_user:${DB_PASSWORD}@db:5432/backend_db
+      SECRET_KEY: ${SECRET_KEY}
+      ALGORITHM: ${ALGORITHM:-HS256}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-60}
+      TEST_ENTERPRISE_ID: ${TEST_ENTERPRISE_ID:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    
+    command: >
+      sh -c "
+        alembic upgrade head &&
+        uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+      "
 
 volumes:
   postgres_data:
