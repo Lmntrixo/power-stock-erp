@@ -64,15 +64,15 @@ jobs:
         if: failure()
         working-directory: backend-ia-journey
         run: |
-          echo "========== API LOGS (100 dernieres lignes) =========="
-          docker compose logs api --tail=100
-          echo "========== DB LOGS =========="
+          echo "========== API LOGS (200 dernieres lignes) =========="
+          docker compose logs api --tail=200
+          echo "========== DB LOGS (50 dernieres lignes) =========="
           docker compose logs db --tail=50
 
-      - name: Stop services
-        if: always()
-        working-directory: backend-ia-journey    # ← AJOUT
-        run: docker compose down -v
+      #- name: Stop services
+      #  if: always()
+      #  working-directory: backend-ia-journey    # ← AJOUT
+      #  run: docker compose down -v
 
   python-lint:
     name: Python syntax check
