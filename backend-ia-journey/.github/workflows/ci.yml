@@ -1,0 +1,91 @@
+# ============================================================
+# CI GitHub Actions : teste a chaque push sur main et PR
+# ============================================================
+name: CI
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+jobs:
+  # --------job 1: Build Docker + Healthcheck PostgreSQL + API FastAPI----------------
+  docker-build:
+    name: Docker build + smoke test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Create .env file CI
+        run: |
+          echo "DB_PASSWORD=ilovecaline" >> .env
+          echo "DATABASE_URL=postgresql+psycopg://backend_user:ilovecaline@localhost:5432/backend_db" >> .env
+          echo "SECRET_KEY=generate-with-python-secrets-token-urlsafe-64" >> .env
+          echo "ALGORITHM=HS256" >> .env
+          echo "ACCESS_TOKEN_EXPIRE_MINUTES=60" >> .env
+          echo "TEST_ENTERPRISE_ID=" >> .env
+      
+      - name: Build Docker images
+        run: docker compose build
+
+      - name: Start Docker Compose services
+        run: docker compose up -d
+
+      - name: Wait for API to be healthy
+        run: |
+          echo "Attente que l"API reponde..."
+          for i in {1..30}; do
+            if curl -sf http://localhost:8000/health > /dev/null; then
+              echo " API UP apres $i tentatives"
+              exit 0
+            fi
+            sleep 2
+          doone
+          echo " API ne repond pas apres 60s"
+          docker compose logs
+          exit 1
+      
+      - name: Smoke test - /health
+        run |
+          response=$(curl -s http://localhost:8000/health)
+          echo "Response: $response"
+          echo "$response" | grep -q "healthy" || (echo "Health check failed" && exit 1)
+          echo " /health ok"
+
+      - name: Smoke test -/auth/register
+        run |
+          response=$(curl -s -X POST http://localhost:8000/auth/register \
+            -H "Content-Type: application/json" \
+            -d '{"entreprise_name":"CI test Corp","business_type":"shop","address":"CI","currency":"XAF","owner_name":"CI owner", "owner_phone":"+237699000111","password":"test1234"}')
+
+          echo "Response: $response"
+          echo "$response" | grep -q "access_token" || (echo "Register echoue" && exit 1)  
+          echo " /auth/register ok"
+
+      - name: Stop Docker Compose services
+        if: always()
+        run: docker compose down -v
+
+    # --------job 2 : Lint Python (optionel mais recommande)-------------
+    python-lint:
+    name: python syntax check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Install ruff(linter ultra rapide)
+        run: pip install ruff
+
+      - name: Run ruff linter
+        run: ruff check app/ --output-format=github || true
+        #||true pour ne pas bloquer la ci tant que tu  n'as pas tout nettoye
+        # Retire le || true quand tu veux qu ela CI bloque les erreurs de lint
