@@ -55,6 +55,7 @@ class StockMovementResponse(BaseModel):
     unit_cost: Optional[Decimal] = None
     reference_type: Optional[str] = None
     reference_id: Optional[UUID] = None
+    reference_number: Optional[str] = None   # ← AJOUTER
     reason: Optional[str] = None
     created_by: Optional[UUID] = None
     occurred_at: datetime

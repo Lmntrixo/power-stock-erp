@@ -3,6 +3,8 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 from decimal import Decimal
 
+from sqlalchemy.orm import selectinload
+
 from app.sales.models import Payment, SalesOrder, OrderItem
 
 
@@ -15,6 +17,10 @@ class SalesRepository:
     def get_by_id(self, order_id: UUID, entreprise_id: UUID) -> SalesOrder | None:
         return (
             self.db.query(SalesOrder)
+            .options(
+            selectinload(SalesOrder.items).selectinload(OrderItem.product),  # ← AJOUTER
+            selectinload(SalesOrder.payments),
+        )
             .filter(SalesOrder.id == order_id)
             .filter(SalesOrder.entreprise_id == entreprise_id)
             .filter(SalesOrder.deleted_at.is_(None))

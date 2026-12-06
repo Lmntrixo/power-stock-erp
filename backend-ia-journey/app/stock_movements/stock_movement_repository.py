@@ -31,7 +31,7 @@ class StockRepository:
         self.db.add(movement)
         if commit:
             self.db.commit()
-            self.db.refresh() #refresh sur le commit
+            self.db.refresh(movement) #refresh sur le commit
         else:
             self.db.flush()
             # pas de refresh en mode transaction : les colonnes server_default
@@ -71,7 +71,10 @@ class StockRepository:
             .limit(limit)
             .all()
         )
+        self._enrich_references(items)
         return items, total
+
+    
 
     def get_stock_for_shop(
         self,
@@ -101,3 +104,36 @@ class StockRepository:
             Product.id, Product.name, Product.sku, Product.unit, Product.alert_threshold
         ).all()
         return [dict(r._mapping) for r in rows]
+
+    def _enrich_references(self, movements: list) -> None:
+        """
+        Pour chaque mouvement, remplit `reference_number` avec le numéro
+        lisible (SO-2026-0006 pour une vente, FACT-001 pour un achat).
+        Fait 2 requêtes max, pas de N+1.
+        """
+        from app.sales.models import SalesOrder
+        from app.purchase.models import Purchase
+
+        sale_ids = [m.reference_id for m in movements
+                    if m.reference_type == "sales_order" and m.reference_id]
+        purchase_ids = [m.reference_id for m in movements
+                        if m.reference_type == "purchase" and m.reference_id]
+
+        sale_map = {}
+        if sale_ids:
+            rows = (self.db.query(SalesOrder.id, SalesOrder.order_number)
+                    .filter(SalesOrder.id.in_(sale_ids)).all())
+            sale_map = {str(r.id): r.order_number for r in rows}
+
+        purchase_map = {}
+        if purchase_ids:
+            rows = (self.db.query(Purchase.id, Purchase.reference)
+                    .filter(Purchase.id.in_(purchase_ids)).all())
+            purchase_map = {str(r.id): (r.reference or str(r.id)[:8]) for r in rows}
+
+        for m in movements:
+            rid = str(m.reference_id) if m.reference_id else None
+            if m.reference_type == "sales_order" and rid:
+                m.reference_number = sale_map.get(rid)
+            elif m.reference_type == "purchase" and rid:
+                m.reference_number = purchase_map.get(rid) 

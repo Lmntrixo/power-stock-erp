@@ -1,91 +1,196 @@
-import { useState } from "react"
-import Menu from "./menu"
-import Taches from "./form"
-import Clients from "./clients"
-import { Routes, Route, Link } from "react-router-dom"
+import {Navigate, Routes,Route } from "react-router-dom";
+import { AuthProvider} from "./context/AuthContext.jsx";
+import { useAuth } from "./context/useAuth.js";
+import MobileLayout from './layouts/MobileLayout.jsx'
+import  Login from "./pages/Login.jsx"
+import  Catalogue  from "./pages/Catalogue.jsx"
 
-function Visible(){
-  const [visible, SetVisible] = useState(true)
-  return (
-    <div className="p-4">
-      <button
-        className="bg-blue-600 text-white px-4 py-2 rounded"
-        onClick={() => SetVisible(!visible)}>
-          {visible ? "Masquer": "Afficher"}
-      </button>
-      {visible && <p className="mt-4"> Bonjour Evans</p>}
-    </div>
-  )
-}
-function Compteur (){
-  const [compte, setCompte] = useState(0)
-  return(
-    <div className="p-4">
-      <p className="text-xl">Clics : {compte}</p>
-      <button 
-        className="bg-blue-600 text-white px-4 py-2 rounded"
-        onClick={() => setCompte(compte +1)}>
-          cliquer 
-      </button>
-      <div>
-        <button
-        className="py-5 px-4 my-5"
-        onClick={()=> setCompte(0)}>
-        reinitialiser
-      </button>
+import Dashboard from "./pages/Dashboard";
+
+import ProductForm from "./pages/ProductForm";
+import AdjustStock from "./pages/AdjustStock";
+import StockMovements from "./pages/StockMovements";
+import Register from "./pages/Register";
+
+import Caisse from "./pages/Caisse";
+import Sales from "./pages/Sales";
+import SaleDetail from "./pages/SaleDetail";
+import Purchases from "./pages/Purchases";
+import PurchaseForm from "./pages/PurchaseForm";
+import PurchaseDetail from "./pages/PurchaseDetail";
+
+import Suppliers from "./pages/Supplier";
+import SupplierForm from "./pages/SupplierForm";
+
+import Team from "./pages/Team";
+import UserForm from "./pages/UserForm";
+
+import Customers from "./pages/Customers";
+import CustomerForm from "./pages/CustomerForm";
+
+
+
+// bloque les pages privees si l'utilisateur n'est pas connecte
+function ProtectedRoute({children}) {
+  const { isAuthenticated,loading} = useAuth();
+
+  if(loading) {
+    return(
+      <div className="min-h-screen flex items-center justify-center text-slate-500">
+        chargement de la session...
       </div>
+    );
+  }
 
-      <div>
+  if (!isAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
+  return children;
+  
+}
+
+function GuestRoute({children}) {
+  const { isAuthenticated, loading} = useAuth();
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center text-slate-500">
+        chargement...
+      </div>
+    );
+  }
+  if (isAuthenticated){
+    return <Navigate to="/" replace />;
+  }
+  return children;
+}
+
+// ecran temporaire pour verifier que la connexion fonctionne avant de coder MobileLayout et catalogue
+function AccueiTemporaire() {
+  const { user, activeShop, shops, logout} = useAuth();
+
+  return (
+    <div className=" bg-slate-50 p-6 flex items-center justify-center">
+      <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 p-6 sapace-y-4">
+        <h1 className="text-xl font-bold text-slate-900">
+          Connecte : {user?.name}
+        </h1>
+        <p className="text-sm text-slate-600">
+          Role: <span className="font-semibold">{user?.role}</span>
+        </p>
+        <p className="text-sm text-slate-600">
+          Boutiques accessibles : {shops.length} - Active : {""}
+          <span className="font-semibold">
+            {activeShop ? activeShop.name : "Aucune boutique"}
+          </span>
+        </p>
         <button
-        className="py-5 px-4 my-5"
-        onClick={()=> setCompte(compte-1)}>
-        dimunuer
-      </button>
+          onClick={logout}
+          className="px-4 py-2 rounded-lg bg-red-600 text-white text-sm font-medium">
+            Se deconnecter
+          </button>
       </div>
     </div>
-  )
+  );
 }
 
-function Bonjour(){
-  const nom = "Evans"
-  return <h1 className="text-3xl font-bold text-blue-600"> Bonjour {nom}</h1>
-}
-function Card(props){
- /* const title = "le titre du film"
-  const sentence = "ceci est une phrase"**/
-
-  return <div className="border p-4 rounded-3xl">
-    <h2 className="font-bold">{props.title}</h2>
-    <p>{props.sentence}</p>
-    <p>{props.niveau}</p>
-  </div>
-}
-
-function Accueil(){
-  return <h1 className="text-2xl font-bold">Accueil</h1>
-}
-function App(){
+export default function App() {
   return (
-    <div className="p-6 space-y-4">
-      <nav className="flex gap-4 mb-6">
-        <Link to="/" className="text-blue-600">Accueil</Link>
-        <Link to="/clients" className="text-blue-600">Clients</Link>
-      </nav>
+    <AuthProvider>
       <Routes>
-        <Route path="/" element={<Accueil />} />
-        <Route path="/clients" element={<Clients />} />
-      </Routes>
-      <Visible />
-      <Compteur />
-      <Bonjour />
-      <Bonjour />
-      <Card title="React Js" sentence="le framework frontend le plus utilse" niveau={3}/>
-      <Card title="FastAPI" sentence=" le framework backend le plus rapide" niveau={5}/>
-      <Card title="Postgres" sentence="la base de donnees la plus utilisee" niveau={4}/>
-      <Menu />
-      <Taches />
-    </div>
-  )
-}
+        <Route
+          path="/login"
+          element={
+            <GuestRoute>
+              <Login />
+            </GuestRoute>
+          } />
+          <Route
+            path="/register"
+            element={
+              <Register />
+            } 
+            />
+            <Route 
+              
+              element={
+                <ProtectedRoute>
+                  <MobileLayout />
+                </ProtectedRoute>
+              } 
+              >
+                <Route path="/" element={<Dashboard />}/>
+                <Route
+                  path="/caisse"
+                  element={<Caisse />}
+                />
+                <Route
+                  path="/catalogue"
+                  element={<Catalogue />}
+                />
+                <Route
+                  path="/catalogue/nouveau"
+                  element={<ProductForm />}
+                />
+                <Route
+                  path="/catalogue/:id/modifier"
+                  element={<ProductForm />}
+                />
+                <Route
+                  path="/stock/ajuster/:id"
+                  element={<AdjustStock />}
+                />
+                <Route path="/mouvements" element={<StockMovements />} />
+                <Route path="/catalogue/:id/historique" element={<StockMovements />} />
+                
+                <Route
+                  path="/proformas"
+                  element={<div className="text-slate-600">Proformas (a venir)</div>}
+                />
+                <Route
+                  path="/achats"
+                  element={<Purchases />} 
+                />
+                <Route
+                 path="/achats/nouveau"
+                  element={<PurchaseForm />} 
+                />
+                  <Route
+                    path="/achats/:id"
+                    element={<PurchaseDetail 
+                  />} 
+                />
+                <Route
+                  path="/fournisseurs"
+                  element={<Suppliers />}
+                />
+                <Route 
+                  path="/fournisseurs/nouveau"
+                  element={<SupplierForm />}
+                />
+                <Route
+                   path="/fournisseurs/:id/modifier" 
+                   element={<SupplierForm />} 
+                />
+                <Route
+                  path="/clients"
+                  element={<Customers />}
+                />
+                <Route path="/clients/nouveau" element={<CustomerForm />} />
+                <Route path="/clients/:id/modifier" element={<CustomerForm />} />
+                <Route
+                  path="/equipe"
+                  element={<Team />}
+                />
+                <Route path="/equipe/nouveau" element={<UserForm />} />
+                  <Route path="/ventes" element={<Sales />} />
+                  <Route path="/ventes/:id" element={<SaleDetail />} />
+                   
+                  
+            </Route>
 
-export default App ;Visible;
+              <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </AuthProvider>
+  );
+}

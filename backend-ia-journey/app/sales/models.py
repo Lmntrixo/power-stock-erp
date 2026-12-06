@@ -124,9 +124,17 @@ class OrderItem(BaseModelMixin, TenantMixin, Base):
     
     # line_total = (quantity * unit_price) - discount_amount
     line_total = Column(Numeric(12, 2), nullable=False)
-    
+    # AJOUT : relation vers Product pour accéder au nom/sku
+    product = relationship("Product")
     sales_order = relationship("SalesOrder", back_populates="items")
 
+    @property
+    def product_name(self):
+        return self.product.name if self.product else "—"
+
+    @property
+    def product_sku(self):
+        return self.product.sku if self.product else "—"
 
 class Payment(BaseModelMixin, TenantMixin, Base):
     """

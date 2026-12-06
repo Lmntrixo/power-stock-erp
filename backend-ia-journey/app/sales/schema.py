@@ -56,6 +56,8 @@ class PaymentCreate(BaseModel):
 class OrderItemRead(BaseModel):
     id: UUID
     product_id: UUID
+    product_name: str        # ← AJOUTER
+    product_sku: str         # ← AJOUTER
     quantity: Decimal
     unit_price: Decimal
     unit_cost: Decimal

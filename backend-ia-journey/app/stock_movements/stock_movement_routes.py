@@ -89,3 +89,60 @@ def list_stock_movements(
         limit=limit,
     )
     return items
+
+
+@router.get("/stock-alerts")
+def get_stock_alerts(
+    shop_id: UUID = Query(..., description="Boutique"),
+    entreprise_id: UUID = Depends(get_current_entreprise),
+    current_user: APPUser = Depends(require_roles(RoleEnum.owner, RoleEnum.manager, RoleEnum.cashier)),
+    db: Session = Depends(get_db),
+):
+    """Retourne les produits dont le stock est sous le seuil d'alerte."""
+    from sqlalchemy import func
+    from app.products.models import Product
+    from app.stock_movements.models import StockMovement
+
+    # Sous-requete : somme des mouvements par produit pour cette boutique
+    stock_subq = (
+        db.query(
+            StockMovement.product_id,
+            func.sum(StockMovement.quantity).label("stock"),
+        )
+        .filter(StockMovement.shop_id == shop_id)
+        .filter(StockMovement.entreprise_id == entreprise_id)
+        .filter(StockMovement.deleted_at.is_(None))
+        .group_by(StockMovement.product_id)
+        .subquery()
+    )
+
+    # Outerjoin pour inclure les produits SANS aucun mouvement (stock = 0)
+    alerts = (
+        db.query(
+            Product.id.label("product_id"),
+            Product.name.label("name"),
+            Product.sku.label("sku"),
+            Product.unit.label("unit"),
+            Product.alert_threshold.label("alert_threshold"),
+            func.coalesce(stock_subq.c.stock, 0).label("quantity"),
+        )
+        .outerjoin(stock_subq, stock_subq.c.product_id == Product.id)
+        .filter(Product.entreprise_id == entreprise_id)
+        .filter(Product.deleted_at.is_(None))
+        .filter(Product.is_active.is_(True))
+        .filter(func.coalesce(stock_subq.c.stock, 0) < Product.alert_threshold)
+        .order_by(func.coalesce(stock_subq.c.stock, 0).asc())
+        .all()
+    )
+
+    return [
+        {
+            "product_id": str(a.product_id),
+            "name": a.name,
+            "sku": a.sku,
+            "unit": a.unit,
+            "alert_threshold": float(a.alert_threshold),
+            "quantity": float(a.quantity),
+        }
+        for a in alerts
+    ]

@@ -1,0 +1,609 @@
+import { useState, useEffect, useDeferredValue } from "react";
+import { useAuth } from "../context/useAuth";
+import { apiFetch } from "../api/client";
+import { formatQty, formatXAF } from "../utils/format";
+
+export default function Caisse() {
+  const { activeShopId } = useAuth();
+
+  // === État catalogue ===
+  const [products, setProducts] = useState([]);
+  const [stockByProduct, setStockByProduct] = useState({}); // {product_id: quantity}
+  const [search, setSearch] = useState("");
+  const deferredSearch = useDeferredValue(search);
+
+  // === État panier (local uniquement, pas en DB tant qu'on valide pas) ===
+  const [cart, setCart] = useState([]); // [{product, quantity, unit_price}]
+  const [customers, setCustomers] = useState([]);
+  const [customerId, setCustomerId] = useState("");
+  const [discountAmount, setDiscountAmount] = useState(0);
+
+  // === État UI ===
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [currentSale, setCurrentSale] = useState(null); // la vente après confirm
+  const [showPayment, setShowPayment] = useState(false);
+  const [showReceipt, setShowReceipt] = useState(false);
+
+  // === Chargement initial : produits + stock + clients ===
+  useEffect(() => {
+    if (!activeShopId) return;
+    let cancelled = false;
+
+    async function load() {
+      try {
+        const [prods, stock, custs] = await Promise.all([
+          apiFetch("/products"),
+          apiFetch(`/stock?shop_id=${activeShopId}`),
+          apiFetch("/customers"),
+        ]);
+        if (!cancelled) {
+          setProducts(prods);
+          // Transformation du tableau de stock en dictionnaire pour lookup O(1)
+          const stockMap = {};
+          stock.forEach((s) => {
+            stockMap[s.product_id] = Number(s.quantity);
+          });
+          setStockByProduct(stockMap);
+          setCustomers(custs);
+        }
+      } catch (err) {
+        if (!cancelled) setError(err.message);
+      }
+    }
+    load();
+    return () => { cancelled = true; };
+  }, [activeShopId]);
+
+  // === Recherche produits (filtre local, pas de fetch) ===
+  const filteredProducts = products.filter((p) => {
+    const term = deferredSearch.trim().toLowerCase();
+    return (
+      !term ||
+      p.name.toLowerCase().includes(term) ||
+      p.sku.toLowerCase().includes(term)
+    );
+  });
+
+  // === Ajouter un produit au panier ===
+  function addToCart(product) {
+    const stockAvailable = stockByProduct[product.id] || 0;
+    const inCart = cart.find((item) => item.product.id === product.id);
+    const currentQty = inCart ? inCart.quantity : 0;
+
+    // Empêche d'ajouter plus que le stock disponible
+    if (currentQty + 1 > stockAvailable) {
+      setError(`Stock insuffisant pour "${product.name}" (disponible: ${stockAvailable})`);
+      return;
+    }
+    setError("");
+
+    if (inCart) {
+      setCart(
+        cart.map((item) =>
+          item.product.id === product.id
+            ? { ...item, quantity: item.quantity + 1 }
+            : item
+        )
+      );
+    } else {
+      setCart([
+        ...cart,
+        { product, quantity: 1, unit_price: Number(product.sale_price) },
+      ]);
+    }
+  }
+
+  // === Modifier quantité dans le panier ===
+  function updateQty(productId, newQty) {
+    const product = products.find((p) => p.id === productId);
+    const stockAvailable = stockByProduct[productId] || 0;
+
+    if (newQty <= 0) {
+      // Retire l'item du panier
+      setCart(cart.filter((item) => item.product.id !== productId));
+      return;
+    }
+    if (newQty > stockAvailable) {
+      setError(`Stock insuffisant (disponible: ${stockAvailable})`);
+      return;
+    }
+    setError("");
+    setCart(
+      cart.map((item) =>
+        item.product.id === productId ? { ...item, quantity: newQty } : item
+      )
+    );
+  }
+
+  // === Calculs des totaux (fait en direct dans le render) ===
+  const subtotal = cart.reduce(
+    (sum, item) => sum + item.quantity * item.unit_price,
+    0
+  );
+  const total = subtotal - discountAmount;
+
+  // === Valider la vente : POST /sales + confirm ===
+  async function handleValidate() {
+    if (cart.length === 0) return;
+    setError("");
+    setLoading(true);
+
+    try {
+      // 1. Crée la vente en draft (ne touche pas au stock)
+      const draftData = {
+        shop_id: activeShopId,
+        customer_id: customerId || null,
+        discount_amount: discountAmount,
+        tax_amount: 0,
+        items: cart.map((item) => ({
+          product_id: item.product.id,
+          quantity: item.quantity,
+          unit_price: item.unit_price,
+          discount_amount: 0,
+        })),
+      };
+      const draft = await apiFetch("/sales", {
+        method: "POST",
+        body: JSON.stringify(draftData),
+      });
+
+      // 2. Confirme la vente (vérifie le stock + sort les mouvements)
+      await apiFetch(`/sales/${draft.id}/confirm`, { method: "POST" });
+
+      // Re-fetch pour avoir la version complète avec items + product_name
+      // (le retour de /confirm peut avoir des items non chargés après le commit)
+      const fullSale = await apiFetch(`/sales/${draft.id}`);
+      setCurrentSale(fullSale);
+
+      // 3. Garde la vente en mémoire + ouvre le modal paiement
+      //setCurrentSale(confirmed);
+      setShowPayment(true);
+
+      // 4. Vide le panier (la vente est en DB maintenant)
+      setCart([]);
+      setCustomerId("");
+      setDiscountAmount(0);
+
+      // 5. Rafraîchit le stock local pour refléter la sortie
+      const newStock = await apiFetch(`/stock?shop_id=${activeShopId}`);
+      const stockMap = {};
+      newStock.forEach((s) => {
+        stockMap[s.product_id] = Number(s.quantity);
+      });
+      setStockByProduct(stockMap);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  // === Callback après paiement complet ===
+  function handlePaymentComplete() {
+    setShowPayment(false);
+    setShowReceipt(true);
+  }
+
+  // === Fermer le ticket + reset pour nouvelle vente ===
+  function handleCloseReceipt() {
+    setShowReceipt(false);
+    setCurrentSale(null);
+  }
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-[1fr_400px] gap-4 h-full">
+      {/* === COLONNE GAUCHE : Recherche + Produits === */}
+      <div className="space-y-4">
+        <input
+          type="search"
+          placeholder="🔍 Rechercher un produit par nom ou SKU..."
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="w-full px-4 py-3 rounded-lg bg-white border border-slate-200 text-sm"
+          autoFocus
+        />
+
+        {error && (
+          <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
+            {error}
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+          {filteredProducts.map((product) => {
+            const stock = stockByProduct[product.id] || 0;
+            const isOutOfStock = stock <= 0;
+            return (
+              <button
+                key={product.id}
+                type="button"
+                onClick={() => addToCart(product)}
+                disabled={isOutOfStock}
+                className={`text-left p-3 rounded-xl border transition ${
+                  isOutOfStock
+                    ? "bg-slate-100 border-slate-200 opacity-50 cursor-not-allowed"
+                    : "bg-white border-slate-200 hover:border-emerald-400 hover:shadow-sm"
+                }`}
+              >
+                <div className="font-semibold text-slate-900 text-sm truncate">
+                  {product.name}
+                </div>
+                <div className="text-xs text-slate-500 mt-1">SKU: {product.sku}</div>
+                <div className="flex items-center justify-between mt-2">
+                  <span className="font-bold text-emerald-700 text-sm">
+                    {Number(product.sale_price).toLocaleString("fr-FR")} XAF
+                  </span>
+                  <span className="text-xs text-slate-600">Stock: {stock}</span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {filteredProducts.length === 0 && (
+          <div className="text-center py-12 text-slate-500 text-sm">
+            Aucun produit trouvé
+          </div>
+        )}
+      </div>
+
+      {/* === COLONNE DROITE : Panier === */}
+      <aside className="bg-white rounded-xl border border-slate-200 p-4 flex flex-col lg:sticky lg:top-4 lg:h-[calc(100vh-120px)]">
+        <h2 className="font-bold text-slate-900 mb-3">🛒 Panier</h2>
+
+        {/* Client (optionnel) */}
+        <select
+          value={customerId}
+          onChange={(e) => setCustomerId(e.target.value)}
+          className="w-full mb-3 px-3 py-2 rounded-lg border border-slate-200 text-sm"
+        >
+          <option value="">Client passage (anonyme)</option>
+          {customers.map((c) => (
+            <option key={c.id} value={c.id}>{c.name}</option>
+          ))}
+        </select>
+
+        {/* Items du panier */}
+        <div className="flex-1 overflow-y-auto space-y-2 mb-3">
+          {cart.length === 0 ? (
+            <div className="text-center text-sm text-slate-400 py-8">
+              Panier vide
+            </div>
+          ) : (
+            cart.map((item) => (
+              <div key={item.product.id} className="border-b border-slate-100 pb-2">
+                <div className="font-medium text-sm text-slate-900">
+                  {item.product.name}
+                </div>
+                <div className="flex items-center justify-between mt-1">
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => updateQty(item.product.id, item.quantity - 1)}
+                      className="w-7 h-7 rounded bg-slate-100 text-slate-700 font-bold"
+                    >
+                      −
+                    </button>
+                    <span className="w-8 text-center text-sm font-medium">
+                      {formatQty(item.quantity)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => updateQty(item.product.id, item.quantity + 1)}
+                      className="w-7 h-7 rounded bg-slate-100 text-slate-700 font-bold"
+                    >
+                      +
+                    </button>
+                  </div>
+                  <span className="font-semibold text-sm text-slate-900">
+                    {(item.quantity * item.unit_price).toLocaleString("fr-FR")} XAF
+                  </span>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Totaux + validation */}
+        {cart.length > 0 && (
+          <div className="border-t border-slate-200 pt-3 space-y-2">
+            <div className="flex justify-between text-sm">
+              <span className="text-slate-600">Sous-total</span>
+              <span className="font-medium">{subtotal.toLocaleString("fr-FR")} XAF</span>
+            </div>
+            <div className="flex justify-between items-center text-sm">
+              <span className="text-slate-600">Remise</span>
+              <input
+                type="number"
+                min="0"
+                max={subtotal}
+                value={discountAmount}
+                onChange={(e) => setDiscountAmount(Number(e.target.value) || 0)}
+                className="w-24 px-2 py-1 text-right border rounded text-sm"
+              />
+            </div>
+            <div className="flex justify-between text-base font-bold border-t pt-2">
+              <span>TOTAL</span>
+              <span className="text-emerald-700">
+                {total.toLocaleString("fr-FR")} XAF
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleValidate}
+              disabled={loading}
+              className="w-full py-3 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700 disabled:opacity-50 mt-2"
+            >
+              {loading ? "Validation..." : "✓ VALIDER LA VENTE"}
+            </button>
+          </div>
+        )}
+      </aside>
+
+      {/* === MODALS === */}
+      {showPayment && currentSale && (
+        <PaymentModal
+          sale={currentSale}
+          onComplete={handlePaymentComplete}
+          onClose={() => setShowPayment(false)}
+        />
+      )}
+      {showReceipt && currentSale && (
+      <ReceiptModal
+        sale={currentSale}
+        products={products}
+        onClose={handleCloseReceipt}
+      />
+)}
+    </div>
+  );
+}
+
+// ============================================================
+// Composant PaymentModal : gestion du paiement multi-modes
+// ============================================================
+function PaymentModal({ sale, onComplete, onClose }) {
+  const [method, setMethod] = useState("cash");
+  const [amount, setAmount] = useState("");
+  const [providerRef, setProviderRef] = useState("");
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [payments, setPayments] = useState([]);
+
+  const total = Number(sale.total_amount);
+  const paid = payments.reduce((s, p) => s + Number(p.amount), 0);
+  const remaining = total - paid;
+
+  async function handleAddPayment(e) {
+    e.preventDefault();
+    setError("");
+    const amt = Number(amount);
+
+    if (amt <= 0) {
+      setError("Le montant doit être supérieur à 0");
+      return;
+    }
+    if (amt > remaining) {
+      setError(`Le montant dépasse le reste à payer (${remaining} XAF)`);
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const payment = await apiFetch(`/sales/${sale.id}/payments`, {
+        method: "POST",
+        body: JSON.stringify({
+          method,
+          amount: amt,
+          provider_ref: providerRef || null,
+        }),
+      });
+      setPayments([...payments, payment]);
+      setAmount("");
+      setProviderRef("");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+      <div className="bg-white rounded-2xl p-6 max-w-md w-full space-y-4">
+        <h2 className="text-lg font-bold">💰 Encaissement</h2>
+
+        <div className="bg-slate-50 rounded-lg p-3 text-sm">
+          <div className="flex justify-between">
+            <span>Total à payer</span>
+            <span className="font-bold">{total.toLocaleString("fr-FR")} XAF</span>
+          </div>
+          <div className="flex justify-between">
+            <span>Déjà payé</span>
+            <span>{paid.toLocaleString("fr-FR")} XAF</span>
+          </div>
+          <div className="flex justify-between font-bold text-emerald-700 border-t pt-2 mt-2">
+            <span>Reste à payer</span>
+            <span>{remaining.toLocaleString("fr-FR")} XAF</span>
+          </div>
+        </div>
+
+        {/* Liste des paiements ajoutés */}
+        {payments.length > 0 && (
+          <div className="space-y-1">
+            {payments.map((p, i) => (
+              <div key={i} className="flex justify-between text-sm bg-emerald-50 px-3 py-1.5 rounded">
+                <span>✓ {p.method}</span>
+                <span className="font-medium">{Number(p.amount).toLocaleString("fr-FR")} XAF</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Formulaire paiement (visible si reste à payer) */}
+        {remaining > 0 && (
+          <form onSubmit={handleAddPayment} className="space-y-3 border-t pt-3">
+            {error && <div className="p-2 bg-red-50 text-red-700 text-xs rounded">{error}</div>}
+
+            <div>
+              <label className="text-xs font-medium text-slate-600">Mode de paiement</label>
+              <select
+                value={method}
+                onChange={(e) => setMethod(e.target.value)}
+                className="w-full mt-1 px-3 py-2 border rounded-lg text-sm"
+              >
+                <option value="cash">💵 Espèces</option>
+                <option value="mtn_momo">📱 MTN MoMo</option>
+                <option value="orange_money">📱 Orange Money</option>
+                <option value="bank">🏦 Virement</option>
+                <option value="other">Autre</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="text-xs font-medium text-slate-600">Montant (XAF)</label>
+              <input
+                type="number"
+                required
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                placeholder={`Max ${remaining}`}
+                className="w-full mt-1 px-3 py-2 border rounded-lg text-sm"
+              />
+            </div>
+
+            {(method === "mtn_momo" || method === "orange_money") && (
+              <div>
+                <label className="text-xs font-medium text-slate-600">Référence transaction</label>
+                <input
+                  value={providerRef}
+                  onChange={(e) => setProviderRef(e.target.value)}
+                  placeholder="Ex: MP261201..."
+                  className="w-full mt-1 px-3 py-2 border rounded-lg text-sm"
+                />
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full py-2 rounded-lg bg-slate-800 text-white text-sm font-medium disabled:opacity-50"
+            >
+              + Ajouter ce paiement
+            </button>
+          </form>
+        )}
+
+        {/* Actions finales */}
+        <div className="flex gap-2 pt-2 border-t">
+          {remaining <= 0 ? (
+            <button
+              type="button"
+              onClick={onComplete}
+              className="flex-1 py-3 rounded-lg bg-emerald-600 text-white font-semibold"
+            >
+              ✓ TERMINER & AFFICHER LE TICKET
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 py-2 rounded-lg bg-slate-100 text-slate-700 text-sm"
+            >
+              Payer plus tard (laisser la vente ouverte)
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================
+// Composant ReceiptModal : ticket imprimable
+// ============================================================
+function ReceiptModal({ sale, products = [], onClose }) {
+  // DEBUG : à retirer après validation
+  console.log("🔍 DEBUG Ticket:", {
+    items: sale.items,
+    productsCount: products.length,
+    sampleProductId: products[0]?.id,
+    sampleItemProductId: sale.items?.[0]?.product_id,
+    sampleProductName: sale.items?.[0]?.product_name,
+  });
+  // Helper : retrouve le nom d'un produit via son product_id
+  // (plus fiable que de dépendre du backend qui n'envoie pas product_name sur /confirm)
+  const getProductName = (item) => {
+  // 1. Priorité : product_name renvoyé par le backend (grâce au fix backend)
+  if (item.product_name && item.product_name !== "—") {
+    return item.product_name;
+  }
+  // 2. Fallback : lookup local via products
+  const p = products.find((prod) => prod.id === item.product_id);
+  if (p) return p.name;
+  // 3. Dernier recours
+  return "Produit";
+};
+
+  return (
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+      <div className="bg-white rounded-2xl p-6 max-w-sm w-full space-y-4">
+        {/* En-tête */}
+        <div className="text-center border-b pb-3">
+          <h2 className="text-lg font-bold">TICKET DE VENTE</h2>
+          <p className="text-xs text-slate-500">#{sale.order_number}</p>
+          <p className="text-xs text-slate-500">
+            {new Date(sale.confirmed_at).toLocaleString("fr-FR")}
+          </p>
+        </div>
+
+        {/* Lignes du ticket — CONTENEUR AJOUTÉ ICI */}
+        <div className="space-y-1 text-sm">
+          {sale.items?.map((item) => (
+            <div key={item.id} className="flex justify-between">
+              <span>
+                {getProductName(item)} x{Number(item.quantity)}
+              </span>
+              <span>{Number(item.line_total).toLocaleString("fr-FR")} F</span>
+            </div>
+          ))}
+        </div>
+
+        {/* Totaux */}
+        <div className="border-t pt-2 space-y-1 text-sm">
+          <div className="flex justify-between font-bold text-base">
+            <span>TOTAL</span>
+            <span>{Number(sale.total_amount).toLocaleString("fr-FR")} XAF</span>
+          </div>
+          <div className="flex justify-between text-emerald-700">
+            <span>Payé</span>
+            <span>{Number(sale.amount_paid).toLocaleString("fr-FR")} XAF</span>
+          </div>
+        </div>
+
+        <div className="text-center text-xs text-slate-500 pt-2 border-t">
+          Merci de votre visite !
+        </div>
+
+        {/* Actions */}
+        <div className="flex gap-2 pt-2">
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="flex-1 py-2 rounded-lg bg-slate-100 text-slate-700 text-sm"
+          >
+            🖨️ Imprimer
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex-1 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium"
+          >
+            Nouvelle vente
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

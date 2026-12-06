@@ -38,6 +38,10 @@ class StockMovement(BaseModelMixin, TenantMixin, Base):
         server_default=func.now(),
     )
 
+    # Attribut non-persisté : rempli manuellement par le repository
+    # pour afficher "SO-2026-0006" au lieu de l'UUID dans le journal
+    reference_number = None
+
     __table_args__ = (
         Index(
             "ix_stock_movements_shop_product_occurred",
