@@ -4,6 +4,7 @@ import { useAuth } from "./context/useAuth.js";
 import MobileLayout from './layouts/MobileLayout.jsx'
 import  Login from "./pages/Login.jsx"
 import  Catalogue  from "./pages/Catalogue.jsx"
+import Shops from "./pages/Shops";
 
 import Dashboard from "./pages/Dashboard";
 
@@ -120,6 +121,7 @@ export default function App() {
               } 
               >
                 <Route path="/" element={<Dashboard />}/>
+                <Route path="/boutiques" element={<Shops />} />
                 <Route
                   path="/caisse"
                   element={<Caisse />}

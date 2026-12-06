@@ -8,7 +8,7 @@ class ShopCreate(BaseModel):
     ville: str
     adresse: str
     phone_number: str
-    is_active: bool
+    is_active: bool = True
 
     model_config = ConfigDict(extra="forbid")
 

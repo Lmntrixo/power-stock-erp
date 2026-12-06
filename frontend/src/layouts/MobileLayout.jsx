@@ -13,6 +13,7 @@ const MOBILE_NAV = [
 
 const DESKTOP_NAV = [
   { to: "/", label: "Dashboard", icon: "📊" },
+  { to: "/boutiques", label: "Mes Boutiques", icon: "🏪", roles: ["owner"] },
   { to: "/caisse", label: "Caisse (POS)", icon: "🛒" },
   { to: "/catalogue", label: "Produits / Stock", icon: "📦" },
   { to: "/mouvements", label: "Journal mouvements", icon: "📜", roles: ["owner", "manager", "cashier"] },
