@@ -37,7 +37,7 @@ jobs:
           file: ./frontend/Dockerfile
           # Injection de l'IP du serveur AWS au moment du build
           build-args: |
-            VITE_API_URL=http://${{ secrets.SERVER_IP }}/api
+            VITE_API_URL=https://${{ secrets.SERVER_IP }}.sslip.io/api
           push: ${{ github.event_name == 'push' }}
           tags: |
             ghcr.io/lmntrixo/power-stock-erp/frontend:latest
