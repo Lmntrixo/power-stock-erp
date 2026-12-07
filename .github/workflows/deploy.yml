@@ -1,5 +1,10 @@
 name: Deploy to Staging
 
+# Empêche les déploiements simultanés : si un nouveau démarre, l'ancien est annulé
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   # Déclenchement automatique après succès des deux CI
   workflow_run:
