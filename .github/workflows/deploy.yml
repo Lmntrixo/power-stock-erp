@@ -10,6 +10,14 @@ on:
   # Permet aussi de le déclencher manuellement depuis l'onglet Actions
   workflow_dispatch:
 
+  # NOUVEAU : Déclenchement si un fichier de config à la racine change
+  push:
+    branches: [main]
+    paths:
+      - 'docker-compose.prod.yml'
+      - 'docker-compose.preprod.yml'
+      - '.github/workflows/deploy.yml'
+
 jobs:
   deploy:
     name: Deploy to AWS
