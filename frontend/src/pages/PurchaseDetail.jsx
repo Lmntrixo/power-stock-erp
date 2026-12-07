@@ -90,10 +90,21 @@ export default function PurchaseDetail() {
         <div className="border-t pt-3 text-right font-bold text-base">
           TOTAL: {Number(purchase.total_amount).toLocaleString("fr-FR")} XAF
         </div>
+            <div className="flex flex-wrap gap-2 pt-3 border-t">
+          {/* On affiche WhatsApp et PDF SEULEMENT si l'achat n'est pas encore reçu */}
+          {purchase.status !== "received" && (
+            <>
+              <button onClick={sendWhatsApp} className="flex-1 py-2 bg-green-600 text-white rounded text-sm font-medium">
+                📱 Envoyer sur WhatsApp
+              </button>
+              <button onClick={() => window.print()} className="flex-1 py-2 bg-slate-700 text-white rounded text-sm font-medium">
+                🖨️ Générer le PDF
+              </button>
+            </>
+          )}
 
-        <div className="flex gap-2 pt-3 border-t">
           {purchase.status === "draft" && (
-            <button onClick={handleOrder} className="flex-1 py-2 bg-slate-700 text-white rounded text-sm">
+            <button onClick={handleOrder} className="flex-1 py-2 bg-blue-600 text-white rounded text-sm">
               Marquer commandé
             </button>
           )}
@@ -102,10 +113,8 @@ export default function PurchaseDetail() {
               ✓ Recevoir (Stock +)
             </button>
           )}
-          <button onClick={sendWhatsApp} className="flex-1 py-2 bg-green-600 text-white rounded text-sm font-medium">
-            📱 Envoyer sur WhatsApp
-          </button>
         </div>
+        
       </div>
     </div>
   );

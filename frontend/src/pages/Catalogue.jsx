@@ -339,6 +339,53 @@ export default function Catalogue() {
           + Nouveau produit
         </button>
       )}
+      <div className="flex gap-2 mb-4">
+  <input 
+    type="file" 
+    accept=".csv"
+    onChange={async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      
+      const formData = new FormData();
+      formData.append("file", file);
+      
+      try {
+        const res = await apiFetch("/products/import/csv", {
+          method: "POST",
+          body: formData,
+          // Ne pas mettre de Content-Type manuel, le navigateur le fera pour FormData
+        });
+        alert(res.message);
+        window.location.reload(); // Recharge pour voir les nouveaux produits
+      } catch (err) {
+        alert(err.message);
+      }
+    }}
+    className="block w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100"
+  />
+  <button
+  onClick={() => {
+    // On ouvre l'URL de l'API directement dans un nouvel onglet, le navigateur va télécharger le fichier
+    const token = localStorage.getItem("access_token");
+    // ⚠️ Comme c'est un téléchargement, on ne peut pas passer le token dans le header.
+    // Le plus simple est de faire un fetch pour récupérer le fichier.
+    apiFetch(`/stock/export?shop_id=${activeShopId}`)
+      .then(csvText => {
+        const blob = new Blob([csvText], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `stock_${activeShopId.slice(0,8)}.csv`;
+        a.click();
+      })
+      .catch(err => alert(err.message));
+  }}
+  className="px-4 py-2 rounded-lg bg-slate-800 text-white text-sm font-medium"
+>
+  📤 Exporter le stock
+</button>
+</div>
     </div>
   );
 }

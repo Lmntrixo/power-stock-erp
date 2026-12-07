@@ -16,6 +16,10 @@ from app.stock_movements.stock_movement_services import StockService
 from app.users.model import APPUser
 from app.users.schema import RoleEnum
 
+from fastapi.responses import PlainTextResponse
+import csv
+import io
+
 
 router = APIRouter(tags=["stock"])
 
@@ -146,3 +150,30 @@ def get_stock_alerts(
         }
         for a in alerts
     ]
+
+@router.get("/export", response_class=PlainTextResponse)
+def export_stock_csv(
+    shop_id: UUID,
+    entreprise_id: UUID = Depends(get_current_entreprise),
+    db: Session = Depends(get_db),
+):
+    """Exporte le stock actuel au format CSV."""
+    # On réutilise la méthode qu'on avait faite pour le dashboard
+    stock_data = StockService(db).get_stock(shop_id, entreprise_id)
+    
+    output = io.StringIO()
+    writer = csv.writer(output, delimiter=";") # Point-virgule pour Excel FR
+    
+    # En-têtes
+    writer.writerow(["SKU", "Nom", "Quantité", "Unité", "Seuil d'alerte"])
+    
+    for item in stock_data:
+        writer.writerow([
+            item["sku"],
+            item["product_name"],
+            item["quantity"],
+            item["unit"],
+            item["alert_threshold"]
+        ])
+        
+    return output.getvalue()
