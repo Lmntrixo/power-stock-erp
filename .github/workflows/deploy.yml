@@ -21,7 +21,7 @@ jobs:
     # C'est CE bloc qui active l'approbation manuelle
     environment:
       name: staging
-      url: http://${{ secrets.SERVER_IP }}
+      url: http://63.179.5.229
 
     steps:
       - name: 1. Déploiement via SSH sur AWS
