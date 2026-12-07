@@ -1,0 +1,64 @@
+# ============================================================
+# Docker Compose de PRODUCTION (pour le serveur AWS)
+# Utilise des images GHCR pullées, ne BUILD pas localement
+# ============================================================
+
+services:
+  # ---------- Base de données ----------
+  db:
+    image: postgres:16-alpine
+    container_name: stock_db_prod
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - postgres_data_prod:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - stock_network
+
+  # ---------- API FastAPI ----------
+  api:
+    image: ghcr.io/lmntrixo/power-stock-erp/api:${IMAGE_TAG:-latest}
+    container_name: stock_api_prod
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${DB_PASSWORD}@db:5432/${POSTGRES_DB}
+      SECRET_KEY: ${SECRET_KEY}
+      ALGORITHM: ${ALGORITHM:-HS256}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-60}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - stock_network
+    command: >
+      sh -c "
+        alembic upgrade head &&
+        uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2
+      "
+
+  # ---------- Frontend React ----------
+  frontend:
+    image: ghcr.io/lmntrixo/power-stock-erp/frontend:${IMAGE_TAG:-latest}
+    container_name: stock_frontend_prod
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      - api
+    networks:
+      - stock_network
+
+volumes:
+  postgres_data_prod:
+
+networks:
+  stock_network:
+    driver: bridge
