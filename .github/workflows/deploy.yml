@@ -1,0 +1,54 @@
+name: Deploy to Staging
+
+on:
+  # Déclenchement automatique après succès des deux CI
+  workflow_run:
+    workflows: ["CI - Backend", "CI - Frontend"]
+    types: [completed]
+    branches: [main]
+  
+  # Permet aussi de le déclencher manuellement depuis l'onglet Actions
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    name: Deploy to AWS
+    runs-on: ubuntu-latest
+    
+    # On ne déploie que si les CI ont réussi
+    if: ${{ github.event.workflow_run.conclusion == 'success' || github.event_name == 'workflow_dispatch' }}
+    
+    # C'est CE bloc qui active l'approbation manuelle
+    environment:
+      name: staging
+      url: http://${{ secrets.SERVER_IP }}
+
+    steps:
+      - name: 1. Déploiement via SSH sur AWS
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.SERVER_IP }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            set -e   # Arrête le script à la première erreur
+            
+            echo "=== Début du déploiement ==="
+            cd ~/power-stock-erp
+            
+            # 1. Authentification au registry
+            echo "${{ secrets.GHCR_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+            
+            # 2. Récupération des nouvelles images
+            docker compose -f docker-compose.prod.yml --env-file .env.prod pull
+            
+            # 3. Redémarrage des conteneurs (les anciens sont supprimés)
+            docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --remove-orphans
+            
+            # 4. Nettoyage des vieilles images (garde le serveur propre)
+            docker image prune -af
+            
+            # 5. Déconnexion
+            docker logout ghcr.io
+            
+            echo "=== Déploiement terminé avec succès ==="

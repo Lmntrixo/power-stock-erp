@@ -1,0 +1,82 @@
+name: CI - Backend
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend-ia-journey/**'   # ← Ne se déclenche QUE si le backend change
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backend-ia-journey/**'
+
+jobs:
+  test-and-push:
+    name: Test & Push API Image
+    runs-on: ubuntu-latest
+    
+    # Autorisations nécessaires pour se connecter à GHCR et écrire un package
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: 1. Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: 2. Se connecter à GitHub Container Registry (GHCR)
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 3. Vérifier la syntaxe Python
+        working-directory: backend-ia-journey
+        run: |
+          pip install ruff
+          ruff check app/ --output-format=github || true
+
+      - name: 4. Tester le backend (Docker Compose + Smoke Test)
+        working-directory: backend-ia-journey
+        run: |
+          cat > .env <<EOF
+          DB_PASSWORD=ci-test-password
+          SECRET_KEY=ci-test-secret-key
+          ALGORITHM=HS256
+          ACCESS_TOKEN_EXPIRE_MINUTES=60
+          DATABASE_URL=postgresql+psycopg://backend_user:ci-test-password@localhost:5432/backend_db
+          TEST_ENTERPRISE_ID=
+          EOF
+          docker compose build
+          docker compose up -d
+          
+          echo "Attente de l'API..."
+          for i in {1..30}; do
+            if curl -sf http://localhost:8000/health > /dev/null; then
+              echo "✅ API UP"
+              break
+            fi
+            sleep 2
+          done
+          curl -sf http://localhost:8000/health || (docker compose logs && exit 1)
+          
+          # Test d'inscription
+          response=$(curl -s -X POST http://localhost:8000/auth/register \
+            -H "Content-Type: application/json" \
+            -d '{"entreprise_name":"CI Test","business_type":"shop","address":"CI","currency":"XAF","owner_name":"Owner","owner_phone":"+237699000111","password":"test1234"}')
+          echo "$response" | grep -q "access_token" || (echo "❌ Register failed" && exit 1)
+          
+          docker compose down -v
+
+      - name: 5. Builder et publier l'image API
+        uses: docker/build-push-action@v5
+        with:
+          context: ./backend-ia-journey
+          file: ./backend-ia-journey/Dockerfile
+          push: ${{ github.event_name == 'push' }}  # Push seulement sur main, pas sur les PR
+          tags: |
+            ghcr.io/lmntrixo/power-stock-erp/api:latest
+            ghcr.io/lmntrixo/power-stock-erp/api:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
