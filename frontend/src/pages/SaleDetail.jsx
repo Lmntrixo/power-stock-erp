@@ -9,6 +9,10 @@ export default function SaleDetail() {
   const [sale, setSale] = useState(null);
   const [error, setError] = useState("");
 
+  const [returnItem, setReturnItem] = useState(null); // L'item qu'on veut retourner
+  const [returnQty, setReturnQty] = useState(1);
+  const [returnReason, setReturnReason] = useState("");
+
   useEffect(() => {
     apiFetch(`/sales/${id}`).then(setSale).catch((err) => setError(err.message));
   }, [id]);
@@ -43,12 +47,25 @@ export default function SaleDetail() {
         </div>
 
         <div className="border-t pt-3 space-y-2">
-          {sale.items.map((item) => (
-            <div key={item.id} className="flex justify-between text-sm">
-              <span>{item.product_name || "—"} — {formatQty(item.quantity)} × {Number(item.unit_price).toLocaleString("fr-FR")} F</span>
-              <span className="font-medium">{Number(item.line_total).toLocaleString("fr-FR")} F</span>
+             {sale.items.map((item) => (
+          <div key={item.id} className="flex justify-between items-center text-sm border-b py-2">
+            <div className="flex-1">
+              <span>{item.product_name || "—"}</span>
+              <span className="text-xs text-slate-500 ml-2">
+                {formatQty(item.quantity)} × {Number(item.unit_price).toLocaleString("fr-FR")} F
+              </span>
             </div>
-          ))}
+            <div className="flex items-center gap-2">
+               <span className="font-medium">{Number(item.line_total).toLocaleString("fr-FR")} F</span>
+               {/* BOUTON RETOUR */}
+               {sale.status !== "cancelled" && (
+                 <button onClick={() => setReturnItem(item)} className="text-red-500 text-xs hover:underline">
+                   Retourner
+                 </button>
+               )}
+            </div>
+          </div>
+        ))}
         </div>
 
         <div className="border-t pt-3 space-y-1 text-sm">
@@ -91,6 +108,56 @@ export default function SaleDetail() {
           </button>
         )}
       </div>
+              {returnItem && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl p-6 max-w-sm w-full space-y-4">
+            <h2 className="font-bold text-lg">Retour de marchandise</h2>
+            <p className="text-sm">Article : {returnItem.product_name}</p>
+            
+            <div>
+              <label className="text-xs font-medium">Quantité retournée (max {formatQty(returnItem.quantity)})</label>
+              <input type="number" max={returnItem.quantity} value={returnQty} onChange={(e) => setReturnQty(Number(e.target.value))} className="w-full px-3 py-2 border rounded-lg mt-1" />
+            </div>
+            
+            <div>
+              <label className="text-xs font-medium">Motif</label>
+              <input value={returnReason} onChange={(e) => setReturnReason(e.target.value)} placeholder="Ex: Produit défectueux" className="w-full px-3 py-2 border rounded-lg mt-1" />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button onClick={() => setReturnItem(null)} className="px-4 py-2 text-sm bg-slate-100 rounded-lg">Annuler</button>
+              <button 
+                onClick={async () => {
+                  try {
+                    // On utilise l'API stock-movements directement
+                    await apiFetch("/stock-movements", {
+                      method: "POST",
+                      body: JSON.stringify({
+                        shop_id: sale.shop_id,
+                        product_id: returnItem.product_id,
+                        movement_type: "customer_return",
+                        quantity: returnQty, // Positif pour remettre en stock
+                        reference_type: "sales_order",
+                        reference_id: sale.id,
+                        reason: returnReason
+                      })
+                    });
+                    alert("Retour enregistré ! Le stock a été incrémenté.");
+                    setReturnItem(null);
+                    // Optionnel : recharger la page pour voir les changements
+                    window.location.reload();
+                  } catch (err) {
+                    alert(err.message);
+                  }
+                }}
+                className="px-4 py-2 text-sm bg-emerald-600 text-white rounded-lg"
+              >
+                Valider le retour
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

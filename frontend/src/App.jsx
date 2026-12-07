@@ -29,6 +29,7 @@ import UserForm from "./pages/UserForm";
 import Customers from "./pages/Customers";
 import CustomerForm from "./pages/CustomerForm";
 import Quotes from "./pages/Quotes";
+import QuoteForm from "./pages/QuoteForm";
 
 
 
@@ -150,6 +151,7 @@ export default function App() {
                   path="/proformas"
                   element={<Quotes />}
                 />
+                <Route path="/proformas/nouveau" element={<QuoteForm />} />
                 <Route
                   path="/achats"
                   element={<Purchases />} 
