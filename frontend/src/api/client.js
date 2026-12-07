@@ -2,9 +2,9 @@ const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 const DEFAULT_TIMEOUT = 15000; // 15 secondes (réseau camerounais instable)
 export async function apiFetch(endpoint, options = {}) {
     const token = localStorage.getItem("access_token");
-
+    const isFormData = options.body instanceof FormData;
     const headers = {
-        ...(options.body ? { "Content-Type": "application/json" } : {}),
+        ...(options.body && !isFormData ? { "Content-Type": "application/json" } : {}),
         ...(token ? { "Authorization": `Bearer ${token}` } : {}),
         ...options.headers,
     };

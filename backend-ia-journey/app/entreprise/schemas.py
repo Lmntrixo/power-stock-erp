@@ -1,6 +1,7 @@
 from pydantic import BaseModel, Field,ConfigDict
 from typing import Optional
 from uuid import UUID as uuid
+from typing import Optional
 
 class EntrepriseCreate(BaseModel):
     #id: Optional[uuid] = None
@@ -26,9 +27,9 @@ class EntrepriseUpdate(BaseModel):
 class EntrepriseResponse(BaseModel):
     id: uuid
     name: str
-    address: str
-    email: str
-    phone_number: str
+    address: Optional[str]=None
+    email: Optional[str] = None
+    phone_number: Optional[str] = None
     business_type: str
     currency: str
     is_active: bool
