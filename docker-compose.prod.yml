@@ -28,6 +28,8 @@ services:
     image: ghcr.io/lmntrixo/power-stock-erp/api:${IMAGE_TAG:-latest}
     container_name: stock_api_prod
     restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"  # <-- AJOUTE CETTE LIGNE (rend l'API accessible à Caddy)
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${DB_PASSWORD}@db:5432/${POSTGRES_DB}
       SECRET_KEY: ${SECRET_KEY}
@@ -50,7 +52,7 @@ services:
     container_name: stock_frontend_prod
     restart: unless-stopped
     ports:
-      - "80:80"
+      - "127.0.0.1:8080:80"
     depends_on:
       - api
     networks:
