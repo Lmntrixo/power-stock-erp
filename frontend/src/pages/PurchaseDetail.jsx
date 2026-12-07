@@ -26,6 +26,11 @@ export default function PurchaseDetail() {
     return products.find((p) => p.id === productId)
   }
 
+    const sendWhatsApp = () => {
+    if (!purchase) return;
+    const text = `Bonjour, voici notre commande *${purchase.reference || purchase.id.slice(0, 8)}*.\nMontant Total : *${Number(purchase.total_amount).toLocaleString("fr-FR")} XAF*.\nMerci de préparer la livraison.`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank");
+  };
 
   async function handleOrder() {
     try {
@@ -97,6 +102,9 @@ export default function PurchaseDetail() {
               ✓ Recevoir (Stock +)
             </button>
           )}
+          <button onClick={sendWhatsApp} className="flex-1 py-2 bg-green-600 text-white rounded text-sm font-medium">
+            📱 Envoyer sur WhatsApp
+          </button>
         </div>
       </div>
     </div>

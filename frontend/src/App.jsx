@@ -13,7 +13,7 @@ import AdjustStock from "./pages/AdjustStock";
 import StockMovements from "./pages/StockMovements";
 import Register from "./pages/Register";
 
-import Caisse from "./pages/Caisse";
+import Caisse from "./pages/Caisse.jsx";
 import Sales from "./pages/Sales";
 import SaleDetail from "./pages/SaleDetail";
 import Purchases from "./pages/Purchases";
@@ -28,6 +28,7 @@ import UserForm from "./pages/UserForm";
 
 import Customers from "./pages/Customers";
 import CustomerForm from "./pages/CustomerForm";
+import Quotes from "./pages/Quotes";
 
 
 
@@ -147,7 +148,7 @@ export default function App() {
                 
                 <Route
                   path="/proformas"
-                  element={<div className="text-slate-600">Proformas (a venir)</div>}
+                  element={<Quotes />}
                 />
                 <Route
                   path="/achats"

@@ -1,4 +1,5 @@
 from app.entreprise.models import Entreprise
+from app.entreprise.schemas import EntrepriseResponse
 from app.entreprise.schemas import EntrepriseCreate,EntrepriseUpdate,EntrepriseResponse
 from app.entreprise.entreprise_repository import EntrepriseRepository
 from sqlalchemy.orm import Session
@@ -11,6 +12,23 @@ from app.users.schema import RoleEnum
 from app.users.model import APPUser
 
 router = APIRouter(prefix="/entreprises",tags=["entreprises"])
+
+@router.get("/me", response_model=EntrepriseResponse, status_code=200)
+def get_my_enterprise(
+    entreprise_id: uuid = Depends(get_current_entreprise),
+    db: Session = Depends(get_db),
+):
+    """Récupère les informations de l'entreprise connectée."""
+    from app.entreprise.models import Entreprise
+    
+    # On requête directement pour être sûr que ça marche
+    entreprise = db.query(Entreprise).filter(Entreprise.id == entreprise_id).first()
+    
+    if entreprise is None:
+        print(f"⚠️ ERREUR: L'entreprise {entreprise_id} n'existe pas en base.")
+        raise HTTPException(status_code=404, detail="Entreprise introuvable")
+        
+    return entreprise
 
 @router.post("",response_model=EntrepriseResponse,status_code=201)
 def entreprise_create(data:EntrepriseCreate,db:Session=Depends(get_db)):

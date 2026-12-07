@@ -6,6 +6,8 @@ import { formatQty, formatXAF } from "../utils/format";
 export default function Caisse() {
   const { activeShopId } = useAuth();
 
+   const [showNewClient, setShowNewClient] = useState(false);
+   const [newClient, setNewClient] = useState({ name: "", phone: "" });
   // === État catalogue ===
   const [products, setProducts] = useState([]);
   const [stockByProduct, setStockByProduct] = useState({}); // {product_id: quantity}
@@ -253,16 +255,51 @@ export default function Caisse() {
         <h2 className="font-bold text-slate-900 mb-3">🛒 Panier</h2>
 
         {/* Client (optionnel) */}
-        <select
-          value={customerId}
-          onChange={(e) => setCustomerId(e.target.value)}
-          className="w-full mb-3 px-3 py-2 rounded-lg border border-slate-200 text-sm"
-        >
-          <option value="">Client passage (anonyme)</option>
-          {customers.map((c) => (
-            <option key={c.id} value={c.id}>{c.name}</option>
-          ))}
-        </select>
+        <div className="flex gap-2 mb-3">
+          <select
+            value={customerId}
+            onChange={(e) => setCustomerId(e.target.value)}
+            className="flex-1 px-3 py-2 rounded-lg border border-slate-200 text-sm"
+          >
+            <option value="">Client passage (anonyme)</option>
+            {customers.map((c) => (
+              <option key={c.id} value={c.id}>{c.name}</option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => setShowNewClient(true)}
+            className="px-3 py-2 bg-slate-100 border border-slate-200 rounded-lg text-sm font-medium hover:bg-slate-200"
+            title="Créer un client"
+          >
+            +
+          </button>
+        </div>
+        {/* Mini modal de création de client */}
+        {showNewClient && (
+          <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2 mb-3">
+            <input placeholder="Nom du client" value={newClient.name} onChange={e => setNewClient({...newClient, name: e.target.value})} className="w-full px-2 py-1 border rounded text-sm" />
+            <input placeholder="Téléphone (optionnel)" value={newClient.phone} onChange={e => setNewClient({...newClient, phone: e.target.value})} className="w-full px-2 py-1 border rounded text-sm" />
+            <div className="flex gap-2">
+              <button 
+                onClick={async () => {
+                  if(!newClient.name) return;
+                  try {
+                    const created = await apiFetch("/customers", { method: "POST", body: JSON.stringify({ ...newClient, is_active: true }) });
+                    setCustomers([...customers, created]);
+                    setCustomerId(created.id);
+                    setShowNewClient(false);
+                    setNewClient({ name: "", phone: "" });
+                  } catch(err) { alert(err.message); }
+                }} 
+                className="flex-1 bg-emerald-600 text-white rounded py-1 text-xs"
+              >
+                Créer
+              </button>
+              <button onClick={() => setShowNewClient(false)} className="flex-1 bg-slate-200 rounded py-1 text-xs">Annuler</button>
+            </div>
+          </div>
+        )}
 
         {/* Items du panier */}
         <div className="flex-1 overflow-y-auto space-y-2 mb-3">
@@ -525,7 +562,7 @@ function PaymentModal({ sale, onComplete, onClose }) {
 // Composant ReceiptModal : ticket imprimable
 // ============================================================
 function ReceiptModal({ sale, products = [], customers = [], onClose }) {
-  const { user, activeShop } = useAuth(); // On récupère les infos de l'utilisateur connecté et de la boutique
+  const { user, activeShop, enterprise} = useAuth(); // On récupère les infos de l'utilisateur connecté et de la boutique
 
   const getProductName = (productId) => {
     const p = products.find((prod) => prod.id === productId);
@@ -542,23 +579,26 @@ function ReceiptModal({ sale, products = [], customers = [], onClose }) {
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
       <div className="bg-white rounded-2xl p-6 max-w-sm w-full space-y-4 shadow-xl">
-        {/* En-tête de l'entreprise */}
+       {/* EN-TÊTE ENTREPRISE */}
         <div className="text-center border-b pb-3 space-y-1">
-          <h2 className="text-xl font-bold uppercase tracking-wide text-slate-900">
-            {activeShop ? activeShop.name : "MON ENTREPRISE"}
+          <h2 className="text-lg font-bold uppercase tracking-wide text-slate-900">
+            {enterprise?.name || "MON ENTREPRISE"}
           </h2>
-          <p className="text-xs text-slate-500">
-            {activeShop?.ville} {activeShop?.phone_number ? `- ${activeShop.phone_number}` : ''}
+          <p className="text-xs font-medium text-slate-700">
+            🏪 {activeShop?.name} - {activeShop?.ville}
           </p>
-          <div className="mt-2 inline-block bg-slate-100 px-2 py-1 rounded text-xs font-mono">
-            TICKET #{sale.order_number}
+          <p className="text-xs text-slate-500">
+            📞 {activeShop?.phone_number || enterprise?.phone_number || ""}
+          </p>
+          <div className="mt-2 inline-block bg-slate-100 px-2 py-1 rounded text-xs font-mono font-bold">
+            FACTURE #{sale.order_number}
           </div>
           <p className="text-xs text-slate-400">
             {new Date(sale.confirmed_at).toLocaleString("fr-FR")}
           </p>
         </div>
 
-        {/* Infos Client et Vendeur */}
+        {/* CLIENT ET VENDEUR */}
         <div className="text-xs text-slate-600 space-y-1 bg-slate-50 p-2 rounded-lg">
           <div className="flex justify-between">
             <span className="font-semibold">Client :</span>
@@ -566,7 +606,7 @@ function ReceiptModal({ sale, products = [], customers = [], onClose }) {
           </div>
           <div className="flex justify-between">
             <span className="font-semibold">Vendeur :</span>
-            <span>{user?.name} ({user?.role})</span>
+            <span>{user?.name}</span>
           </div>
         </div>
 

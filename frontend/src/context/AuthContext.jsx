@@ -4,6 +4,7 @@ import { AuthContext } from "./useAuth";
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
+  const [enterprise, setEnterprise] = useState(null); // <-- NOUVEAU
   const [shops, setShops] = useState([]);
   const [activeShopId, setActiveShopIdState] = useState(
     () => localStorage.getItem("active_shop_id") || ""
@@ -12,19 +13,20 @@ export function AuthProvider({ children }) {
     () => Boolean(localStorage.getItem("access_token"))
   );
 
-  // Récupère l'utilisateur et ses boutiques depuis FastAPI (sans toucher aux states avant la réponse)
   async function fetchSessionData() {
     const me = await apiFetch("/users/me");
+    // On récupère l'entreprise en parallèle (ou juste après)
+    const ent = await apiFetch("/entreprises/me"); 
     const userShops =
       me.role === "owner"
         ? await apiFetch("/shops")
         : await apiFetch(`/users/${me.id}/shops`);
-    return { me, userShops };
+    return { me, ent, userShops };
   }
 
-  // Met à jour la mémoire React + localStorage avec les données reçues
-  function applySession(me, userShops) {
+  function applySession(me, ent, userShops) {
     setUser(me);
+    setEnterprise(ent); // <-- On stocke l'entreprise
     setShops(userShops);
 
     if (userShops.length > 0) {
@@ -39,11 +41,11 @@ export function AuthProvider({ children }) {
     }
   }
 
-  // Vide toute la session (erreur token ou déconnexion)
   function clearSession() {
     localStorage.removeItem("access_token");
     localStorage.removeItem("active_shop_id");
     setUser(null);
+    setEnterprise(null);
     setShops([]);
     setActiveShopIdState("");
   }
@@ -57,8 +59,8 @@ export function AuthProvider({ children }) {
     }
 
     try {
-      const { me, userShops } = await fetchSessionData();
-      applySession(me, userShops);
+      const { me, ent, userShops } = await fetchSessionData();
+      applySession(me, ent, userShops);
     } catch {
       clearSession();
     } finally {
@@ -66,7 +68,6 @@ export function AuthProvider({ children }) {
     }
   }
 
-  // Au démarrage de l'app : si un token existe, on lance la requête asynchrone dans l'effet
   useEffect(() => {
     const token = localStorage.getItem("access_token");
     if (!token) return;
@@ -75,8 +76,8 @@ export function AuthProvider({ children }) {
 
     async function init() {
       try {
-        const { me, userShops } = await fetchSessionData();
-        if (!cancelled) applySession(me, userShops);
+        const { me, ent, userShops } = await fetchSessionData();
+        if (!cancelled) applySession(me, ent, userShops);
       } catch {
         if (!cancelled) clearSession();
       } finally {
@@ -90,16 +91,11 @@ export function AuthProvider({ children }) {
     };
   }, []);
 
-    // Écoute l'event "auth:expired" émis par apiFetch (client.js)
-  // → nettoie la session quand le token est expiré (401)
   useEffect(() => {
-    const handleAuthExpired = () => {
-      clearSession();
-    };
+    const handleAuthExpired = () => clearSession();
     window.addEventListener("auth:expired", handleAuthExpired);
     return () => window.removeEventListener("auth:expired", handleAuthExpired);
   }, []);
-
 
   async function login(phone, password) {
     const data = await apiFetch("/auth/login", {
@@ -124,6 +120,7 @@ export function AuthProvider({ children }) {
 
   const value = {
     user,
+    enterprise, // <-- On l'expose au reste de l'app
     shops,
     activeShop,
     activeShopId,
