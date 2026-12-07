@@ -6,3 +6,25 @@ body {
   color: #0f172a;
   font-family: system-ui, -apple-system, sans-serif;
 }
+
+/* --- Styles pour l'impression PDF --- */
+@media print {
+  /* Cache tout le site (sidebar, header, boutons) */
+  body > * {
+    display: none !important;
+  }
+  /* Affiche uniquement la div avec cette classe */
+  .print-area {
+    display: block !important;
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    padding: 20px;
+    background: white;
+  }
+  /* Enlève les ombres et marges inutiles */
+  .print-area .no-print {
+    display: none !important;
+  }
+}

@@ -8,6 +8,8 @@ export default function Sales() {
   const navigate = useNavigate();
   const [sales, setSales] = useState([]);
   const [statusFilter, setStatusFilter] = useState("");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -16,19 +18,19 @@ export default function Sales() {
       try {
         const params = new URLSearchParams({ shop_id: activeShopId });
         if (statusFilter) params.append("status", statusFilter);
+        if (fromDate) params.append("from_date", new Date(fromDate).toISOString());
+        if (toDate) params.append("to_date", new Date(toDate).toISOString());
         const data = await apiFetch(`/sales?${params}`);
         setSales(data);
       } catch (err) { setError(err.message); }
     }
     load();
-  }, [activeShopId, statusFilter]);
+  }, [activeShopId, statusFilter, fromDate, toDate]);
 
   function statusBadge(status) {
     const map = {
-      draft: "bg-slate-100 text-slate-700",
-      confirmed: "bg-blue-100 text-blue-700",
-      partially_paid: "bg-amber-100 text-amber-700",
-      paid: "bg-emerald-100 text-emerald-700",
+      draft: "bg-slate-100 text-slate-700", confirmed: "bg-blue-100 text-blue-700",
+      partially_paid: "bg-amber-100 text-amber-700", paid: "bg-emerald-100 text-emerald-700",
       cancelled: "bg-red-100 text-red-700",
     };
     const labels = {
@@ -44,19 +46,30 @@ export default function Sales() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      {/* Barre d'outils */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-lg font-bold">Ventes</h1>
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="px-3 py-2 rounded-lg border text-sm"
-        >
-          <option value="">Tous les statuts</option>
-          <option value="paid">Payées</option>
-          <option value="partially_paid">Partielles</option>
-          <option value="confirmed">Confirmées</option>
-          <option value="cancelled">Annulées</option>
-        </select>
+        
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          >
+            <option value="">Tous les statuts</option>
+            <option value="paid">Payées</option>
+            <option value="partially_paid">Partielles</option>
+            <option value="confirmed">Confirmées</option>
+            <option value="cancelled">Annulées</option>
+          </select>
+
+          <div className="flex items-center gap-2 text-sm bg-white border border-slate-200 rounded-lg px-3 py-1.5">
+            <span className="text-slate-500 text-xs">Du</span>
+            <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="bg-transparent text-sm focus:outline-none" />
+            <span className="text-slate-500 text-xs">au</span>
+            <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="bg-transparent text-sm focus:outline-none" />
+          </div>
+        </div>
       </div>
 
       {error && <div className="p-3 bg-red-50 text-red-700 text-sm rounded">{error}</div>}
@@ -93,7 +106,7 @@ export default function Sales() {
           </tbody>
         </table>
         {sales.length === 0 && (
-          <div className="text-center py-8 text-sm text-slate-500">Aucune vente</div>
+          <div className="text-center py-8 text-sm text-slate-500">Aucune vente trouvée pour cette période.</div>
         )}
       </div>
     </div>

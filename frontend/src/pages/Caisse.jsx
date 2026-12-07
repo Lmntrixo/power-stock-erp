@@ -559,17 +559,16 @@ function PaymentModal({ sale, onComplete, onClose }) {
 }
 
 // ============================================================
-// Composant ReceiptModal : ticket imprimable
+// Composant ReceiptModal : FACTURE PROFESSIONNELLE
 // ============================================================
 function ReceiptModal({ sale, products = [], customers = [], onClose }) {
-  const { user, activeShop, enterprise} = useAuth(); // On récupère les infos de l'utilisateur connecté et de la boutique
+  const { user, activeShop, enterprise } = useAuth();
 
   const getProductName = (productId) => {
     const p = products.find((prod) => prod.id === productId);
     return p ? p.name : "Produit";
   };
 
-  // On cherche le nom du client (si ce n'est pas un client passage)
   const getCustomerName = () => {
     if (!sale.customer_id) return "Client passage";
     const c = customers.find((cust) => cust.id === sale.customer_id);
@@ -578,93 +577,91 @@ function ReceiptModal({ sale, products = [], customers = [], onClose }) {
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-2xl p-6 max-w-sm w-full space-y-4 shadow-xl">
-       {/* EN-TÊTE ENTREPRISE */}
-        <div className="text-center border-b pb-3 space-y-1">
-          <h2 className="text-lg font-bold uppercase tracking-wide text-slate-900">
+      {/* La classe print-area est utilisée par le CSS d'impression */}
+      <div className="print-area bg-white rounded-2xl p-8 max-w-md w-full space-y-6 shadow-2xl">
+        
+        {/* En-tête Entreprise */}
+        <div className="text-center border-b-2 border-slate-200 pb-4">
+          <h1 className="text-2xl font-black uppercase tracking-wide text-slate-900">
             {enterprise?.name || "MON ENTREPRISE"}
-          </h2>
-          <p className="text-xs font-medium text-slate-700">
+          </h1>
+          <p className="text-sm font-semibold text-slate-700 mt-1">
             🏪 {activeShop?.name} - {activeShop?.ville}
           </p>
           <p className="text-xs text-slate-500">
-            📞 {activeShop?.phone_number || enterprise?.phone_number || ""}
-          </p>
-          <div className="mt-2 inline-block bg-slate-100 px-2 py-1 rounded text-xs font-mono font-bold">
-            FACTURE #{sale.order_number}
-          </div>
-          <p className="text-xs text-slate-400">
-            {new Date(sale.confirmed_at).toLocaleString("fr-FR")}
+            📞 {activeShop?.phone_number || enterprise?.phone_number || ""} 
+            {enterprise?.email ? ` | ✉️ ${enterprise.email}` : ""}
           </p>
         </div>
 
-        {/* CLIENT ET VENDEUR */}
-        <div className="text-xs text-slate-600 space-y-1 bg-slate-50 p-2 rounded-lg">
-          <div className="flex justify-between">
-            <span className="font-semibold">Client :</span>
-            <span>{getCustomerName()}</span>
+        {/* Infos Document */}
+        <div className="flex justify-between text-sm">
+          <div>
+            <p className="text-xs text-slate-400 uppercase font-bold">Facturé à</p>
+            <p className="font-semibold text-slate-800">{getCustomerName()}</p>
           </div>
-          <div className="flex justify-between">
-            <span className="font-semibold">Vendeur :</span>
-            <span>{user?.name}</span>
+          <div className="text-right">
+            <p className="text-xs text-slate-400 uppercase font-bold">Détails</p>
+            <p className="font-mono font-semibold text-slate-800">#{sale.order_number}</p>
+            <p className="text-xs text-slate-500">{new Date(sale.confirmed_at).toLocaleDateString("fr-FR")}</p>
           </div>
         </div>
 
-        {/* Lignes du ticket */}
-        <div className="space-y-1.5 text-sm border-t border-b py-2">
-          {sale.items?.map((item) => (
-            <div key={item.id} className="flex justify-between items-center">
-              <div className="flex-1 truncate pr-2">
-                <span className="text-slate-700">{getProductName(item.product_id)}</span>
-                <span className="text-xs text-slate-400 ml-1">x{Number(item.quantity)}</span>
-              </div>
-              <span className="font-medium text-slate-900">
-                {Number(item.line_total).toLocaleString("fr-FR")} F
-              </span>
-            </div>
-          ))}
-        </div>
+        {/* Tableau des articles */}
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-slate-300 text-left text-xs text-slate-500 uppercase">
+              <th className="py-2 font-semibold">Désignation</th>
+              <th className="py-2 text-center font-semibold">Qté</th>
+              <th className="py-2 text-right font-semibold">P.U.</th>
+              <th className="py-2 text-right font-semibold">Total</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {sale.items?.map((item) => (
+              <tr key={item.id}>
+                <td className="py-2 text-slate-800">{getProductName(item.product_id)}</td>
+                <td className="py-2 text-center text-slate-600">{Number(item.quantity)}</td>
+                <td className="py-2 text-right text-slate-600">{Number(item.unit_price).toLocaleString("fr-FR")}</td>
+                <td className="py-2 text-right font-medium text-slate-900">{Number(item.line_total).toLocaleString("fr-FR")}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
 
         {/* Totaux */}
-        <div className="space-y-1 text-sm">
-          <div className="flex justify-between text-slate-600">
+        <div className="border-t border-slate-300 pt-3 flex flex-col items-end space-y-1">
+          <div className="flex justify-between w-48 text-sm text-slate-600">
             <span>Sous-total</span>
             <span>{Number(sale.subtotal).toLocaleString("fr-FR")} F</span>
           </div>
           {Number(sale.discount_amount) > 0 && (
-            <div className="flex justify-between text-slate-600">
+            <div className="flex justify-between w-48 text-sm text-slate-600">
               <span>Remise</span>
               <span>-{Number(sale.discount_amount).toLocaleString("fr-FR")} F</span>
             </div>
           )}
-          <div className="flex justify-between font-bold text-lg pt-2 border-t mt-2">
+          <div className="flex justify-between w-48 text-lg font-black text-slate-900 pt-2 border-t border-slate-200 mt-2">
             <span>TOTAL</span>
-            <span className="text-emerald-700">{Number(sale.total_amount).toLocaleString("fr-FR")} XAF</span>
+            <span>{Number(sale.total_amount).toLocaleString("fr-FR")} XAF</span>
           </div>
-          <div className="flex justify-between text-emerald-700 font-medium">
-            <span>Payé ({sale.status})</span>
+          <div className="flex justify-between w-48 text-sm font-medium text-emerald-600">
+            <span>Payé</span>
             <span>{Number(sale.amount_paid).toLocaleString("fr-FR")} XAF</span>
           </div>
         </div>
 
-        <div className="text-center text-xs text-slate-400 pt-2 italic">
-          Merci de votre visite !
+        <div className="text-center text-xs text-slate-400 pt-4 border-t border-slate-100">
+          <p>Vendeur : {user?.name} ({user?.role})</p>
+          <p className="mt-1 font-semibold">Merci de votre visite !</p>
         </div>
 
-        {/* Actions */}
-        <div className="flex gap-2 pt-2">
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="flex-1 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium transition"
-          >
-            🖨️ Imprimer
+        {/* Actions (cachées à l'impression) */}
+        <div className="flex gap-2 pt-4 no-print">
+          <button onClick={() => window.print()} className="flex-1 py-3 rounded-xl bg-slate-800 text-white text-sm font-medium hover:bg-slate-900 transition">
+            🖨️ Enregistrer en PDF
           </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex-1 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium transition"
-          >
+          <button onClick={onClose} className="flex-1 py-3 rounded-xl bg-emerald-600 text-white text-sm font-medium hover:bg-emerald-700 transition">
             Nouvelle vente
           </button>
         </div>
