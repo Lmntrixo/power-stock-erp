@@ -4,7 +4,8 @@ on:
   push:
     branches: [main]
     paths:
-      - 'frontend/**'   # ← Ne se déclenche QUE si le frontend change
+      - 'frontend/**'
+      - '.github/workflows/ci-frontend.yml'    # ← Ne se déclenche QUE si le frontend change
   pull_request:
     branches: [main]
     paths:

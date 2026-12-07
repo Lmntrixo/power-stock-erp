@@ -4,11 +4,13 @@ on:
   push:
     branches: [main]
     paths:
-      - 'backend-ia-journey/**'   # ← Ne se déclenche QUE si le backend change
+      - 'backend-ia-journey/**' 
+      - '.github/workflows/ci-backend.yml'   # ← AJOUTER  # ← Ne se déclenche QUE si le backend change
   pull_request:
     branches: [main]
     paths:
       - 'backend-ia-journey/**'
+  workflow_dispatch:                          # ← AJOUTER    
 
 jobs:
   test-and-push:
