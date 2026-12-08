@@ -109,5 +109,6 @@ class PurchaseItem(BaseModelMixin, TenantMixin, Base):
     
     # Montant de la ligne = quantity * unit_cost (calcule cote serveur)
     line_total = Column(Numeric(12, 2), nullable=False)
+    received_quantity = Column(Numeric(12, 3), nullable=False, default=0)
     
     purchase = relationship("Purchase", back_populates="items")

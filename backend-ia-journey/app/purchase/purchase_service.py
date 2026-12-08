@@ -4,6 +4,8 @@ from datetime import datetime, timezone
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.purchase.schema import PurchaseCreate, PurchaseUpdate, PurchaseReceiveRequest
+
 from app.purchase.models import Purchase, PurchaseItem
 from app.purchase.purchase_repository import PurchaseRepository
 from app.purchase.schema import PurchaseCreate, PurchaseUpdate
@@ -159,60 +161,90 @@ class PurchaseService:
         self.db.refresh(purchase)
         return purchase
 
-    def receive(self, purchase_id: UUID, entreprise_id: UUID, current_user: UUID) -> Purchase:
-        """Transition draft/ordered -> received. C'EST ICI QUE LE STOCK ENTRE.
+    def receive(
+    self,
+    purchase_id: UUID,
+    entreprise_id: UUID,
+    data: PurchaseReceiveRequest,
+    current_user: UUID,
+) -> Purchase:
+        """
+        Réceptionne un achat 'ordered' avec les quantités réellement livrées.
         
-        ANALOGIE : le virement bancaire.
-        Si une seule ligne echoue, TOUT est annule (rollback).
-        Aucune reception partielle.
+        Le fournisseur peut avoir livré MOINS que commandé (rupture, casse).
+        On crée donc les mouvements de stock avec les quantités REÇUES,
+        pas les quantités commandées.
         """
         purchase = self.repo.get_by_id(purchase_id, entreprise_id)
         if purchase is None:
             raise HTTPException(404, "Achat introuvable")
-        if purchase.status not in ("draft", "ordered"):
+
+        if purchase.status != "ordered":
             raise HTTPException(
                 400,
-                f"Impossible de recevoir un achat en statut '{purchase.status}'. "
-                "Seuls les statuts 'draft' ou 'ordered' sont recevables.",
+                f"Seul un achat en statut 'ordered' peut être réceptionné. "
+                f"Statut actuel : '{purchase.status}'",
             )
-        if not purchase.items:
-            raise HTTPException(400, "Un achat sans produits ne peut pas etre recu")
-        
+
+        # Construit une map {purchase_item_id: received_quantity}
+        received_map = {str(item.id): item.received_quantity for item in data.items}
+
         try:
-            # === TRANSACTION ATOMIQUE : tout ou rien ===
-            # On fait les mouvements de stock SANS commit (commit=False).
-            # Si une seule ligne plante, le rollback annule tout.
-            
+            total_received_value = Decimal("0")
+
             for item in purchase.items:
-                # Cree le mouvement de stock (entree positive)
-                self.stock_service.create_movement(
-                    entreprise_id=entreprise_id,
-                    shop_id=purchase.shop_id,
-                    product_id=item.product_id,
-                    movement_type=MovementType.purchase_receipt,
-                    quantity=item.quantity,       # POSITIVE (entree)
-                    unit_cost=item.unit_cost,
-                    reference_type="purchase",
-                    reference_id=purchase.id,
-                    created_by=current_user,
-                    commit=False,                  # ← pas de commit ligne par ligne
-                )
-                
-                # Met a jour le dernier prix d'achat du produit
-                # ANALOGIE : "le dernier prix connu du riz est maintenant 5000/kg"
-                product = self.product_repo.get_by_id(item.product_id, entreprise_id)
-                if product is not None:
-                    product.purchase_price = item.unit_cost
-            
-            # Toutes les lignes ont reussi : on peut valider
+                qty_received = received_map.get(str(item.id), Decimal("0"))
+
+                # Si l'utilisateur n'a pas renseigné cette ligne, on considère 0 reçu
+                if qty_received is None:
+                    qty_received = Decimal("0")
+
+                # Refuse de recevoir plus que commandé (sécurité)
+                if qty_received > item.quantity:
+                    raise HTTPException(
+                        400,
+                        f"Impossible de recevoir {qty_received} pour l'article "
+                        f"{item.product_id} : commandé = {item.quantity}",
+                    )
+
+                # Met à jour la ligne (traçabilité)
+                item.received_quantity = qty_received
+
+                # Crée le mouvement de stock SEULEMENT si qty > 0
+                if qty_received > 0:
+                    self.stock_service.create_movement(
+                        entreprise_id=entreprise_id,
+                        shop_id=purchase.shop_id,
+                        product_id=item.product_id,
+                        movement_type=MovementType.purchase_receipt,
+                        quantity=qty_received,       # ✅ quantités RÉELLES
+                        unit_cost=item.unit_cost,
+                        reference_type="purchase",
+                        reference_id=purchase.id,
+                        created_by=current_user,
+                        commit=False,
+                    )
+
+                    # Met à jour le dernier prix d'achat du produit
+                    product = self.product_repo.get_by_id(item.product_id, entreprise_id)
+                    if product is not None:
+                        product.purchase_price = item.unit_cost
+
+                    total_received_value += qty_received * item.unit_cost
+
+            # Met à jour le total_amount de l'achat (uniquement ce qui a été reçu)
+            purchase.total_amount = total_received_value
             purchase.status = "received"
             purchase.received_at = datetime.now(timezone.utc)
-            self.db.commit()   # ← UN SEUL commit pour toute la reception
+
+            self.db.commit()
             self.db.refresh(purchase)
             return purchase
-        
+
+        except HTTPException:
+            self.db.rollback()
+            raise
         except Exception:
-            # Si une ligne a plante, on annule TOUT (mouvements + statut)
             self.db.rollback()
             raise
 

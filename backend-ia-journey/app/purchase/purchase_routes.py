@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database.dependancies import get_db, get_current_entreprise, require_roles
 from app.purchase.purchase_service import PurchaseService
-from app.purchase.schema import PurchaseCreate, PurchaseUpdate, PurchaseRead
+from app.purchase.schema import PurchaseCreate, PurchaseUpdate, PurchaseRead, PurchaseReceiveRequest
 from app.users.model import APPUser
 from app.users.schema import RoleEnum
 
@@ -105,6 +105,7 @@ def order_purchase(
 @router.post("/{purchase_id}/receive", response_model=PurchaseRead, status_code=200)
 def receive_purchase(
     purchase_id: UUID,
+    data: PurchaseReceiveRequest, #body avec quantite
     entreprise_id: UUID = Depends(get_current_entreprise),
     current_user: APPUser = Depends(require_roles(RoleEnum.owner, RoleEnum.manager)),
     db: Session = Depends(get_db),
@@ -116,7 +117,7 @@ def receive_purchase(
     
     ANALOGIE : le virement bancaire. Si le credit echoue, le debit est annule.
     """
-    return PurchaseService(db).receive(purchase_id, entreprise_id, current_user.id)
+    return PurchaseService(db).receive(purchase_id, entreprise_id,data, current_user.id)
 
 
 # =========================================================================

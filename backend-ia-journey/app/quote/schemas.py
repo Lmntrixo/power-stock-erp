@@ -24,4 +24,15 @@ class QuoteRead(BaseModel):
     total_amount: Decimal
     valid_until: Optional[datetime] = None
     created_at: datetime
+    customer_name: Optional[str] = None          # <-- bonus
+    items: list[QuoteItemRead] = []              # <-- LA LIGNE QUI MANQUAIT
+    model_config = ConfigDict(from_attributes=True)
+
+class QuoteItemRead(BaseModel):
+    id: UUID
+    product_id: Optional[UUID] = None
+    label: str
+    quantity: Decimal
+    unit_price: Decimal
+    line_total: Decimal
     model_config = ConfigDict(from_attributes=True)

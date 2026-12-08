@@ -65,7 +65,7 @@ class PurchaseItemRead(BaseModel):
     quantity: Decimal
     unit_cost: Decimal
     line_total: Decimal
-
+    received_quantity: Decimal = Decimal("0")  # NOUVEAU
     model_config = ConfigDict(from_attributes=True)
 
 
@@ -86,3 +86,13 @@ class PurchaseRead(BaseModel):
     items: list[PurchaseItemRead] = []   # ← chargement eager via lazy="selectin"
 
     model_config = ConfigDict(from_attributes=True)
+
+
+# NOUVEAU : pour la réception avec ajustement
+class PurchaseItemReceive(BaseModel):
+    id: UUID                          # id du PurchaseItem
+    received_quantity: Decimal = Field(..., ge=0)
+
+
+class PurchaseReceiveRequest(BaseModel):
+    items: list[PurchaseItemReceive]

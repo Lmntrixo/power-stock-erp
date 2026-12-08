@@ -5,6 +5,7 @@ import { useAuth } from "../context/useAuth";
 import ProductPicker from "../components/ProductPicker";
 import { formatQty } from "../utils/format";
 
+
 const MOVEMENT_CONFIG = {
   purchase_receipt: { label: "Achat reçu", color: "text-emerald-700 bg-emerald-50" },
   sale:             { label: "Vente",      color: "text-red-700 bg-red-50" },
@@ -31,6 +32,7 @@ export default function StockMovements() {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     apiFetch("/products").then(setProducts).catch(() => {});
@@ -67,7 +69,7 @@ export default function StockMovements() {
     }
     load();
     return () => { cancelled = true; };
-  }, [activeShopId, productId, movementType, fromDate, toDate]);
+  }, [activeShopId, productId, movementType, fromDate, toDate,refreshKey]);
 
   function getProduct(id) {
     return products.find((p) => p.id === id);
@@ -136,6 +138,13 @@ export default function StockMovements() {
           <span className="text-slate-500 text-xs">au</span>
           <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="bg-transparent text-sm focus:outline-none" />
         </div>
+        <button
+          type="button"
+          onClick={() => setRefreshKey((k) => k + 1)}
+          className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium hover:bg-emerald-700"
+        >
+          🔍 Rechercher
+        </button>
       </div>
 
       {error && <div className="p-3 rounded-lg bg-red-50 text-red-700 text-sm">{error}</div>}

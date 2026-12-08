@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 from uuid import UUID
 from app.core.database.dependancies import get_db, get_current_entreprise, require_roles
 from app.users.schema import RoleEnum
@@ -49,3 +49,16 @@ def create_quote(data: QuoteCreate, entreprise_id: UUID = Depends(get_current_en
 @router.get("", response_model=list[QuoteRead])
 def list_quotes(entreprise_id: UUID = Depends(get_current_entreprise), db: Session = Depends(get_db)):
     return db.query(Quote).filter(Quote.entreprise_id == entreprise_id).order_by(Quote.created_at.desc()).all()
+
+@router.get("", response_model=list[QuoteRead])
+def list_quotes(
+    entreprise_id: UUID = Depends(get_current_entreprise),
+    db: Session = Depends(get_db),
+):
+    return (
+        db.query(Quote)
+        .options(selectinload(Quote.items))
+        .filter(Quote.entreprise_id == entreprise_id)
+        .order_by(Quote.created_at.desc())
+        .all()
+    )
