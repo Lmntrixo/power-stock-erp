@@ -63,6 +63,7 @@ class OrderItemRead(BaseModel):
     unit_cost: Decimal
     discount_amount: Decimal
     line_total: Decimal
+    returned_quantity: Decimal = Decimal("0") # <-- AJOUTER
 
     model_config = ConfigDict(from_attributes=True)
 

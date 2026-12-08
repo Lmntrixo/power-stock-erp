@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, Numeric, DateTime, ForeignKey, UniqueConstraint, Index
+from sqlalchemy import Column, String, Numeric, DateTime, ForeignKey, UniqueConstraint, Index,func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 
@@ -135,6 +135,11 @@ class OrderItem(BaseModelMixin, TenantMixin, Base):
     @property
     def product_sku(self):
         return self.product.sku if self.product else "—"
+
+    @property
+    def returned_quantity(self):
+        # Cette propriété sera calculée dynamiquement (on l'ajoutera dans le service si besoin)
+        return 0
 
 class Payment(BaseModelMixin, TenantMixin, Base):
     """

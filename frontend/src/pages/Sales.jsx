@@ -93,7 +93,10 @@ export default function Sales() {
                 className="border-t border-slate-100 hover:bg-slate-50 cursor-pointer"
               >
                 <td className="px-4 py-2 font-mono text-xs">{sale.order_number}</td>
-                <td className="px-4 py-2">{new Date(sale.created_at).toLocaleDateString("fr-FR")}</td>
+
+                  <td className="px-4 py-2">
+                    {sale.confirmed_at ? new Date(sale.confirmed_at).toLocaleDateString("fr-FR") : "—"}
+                  </td>
                 <td className="px-4 py-2 text-right font-medium">
                   {Number(sale.total_amount).toLocaleString("fr-FR")} F
                 </td>

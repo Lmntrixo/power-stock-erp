@@ -82,10 +82,12 @@ export default function StockMovements() {
   const selectedProduct = productId ? getProduct(productId) : null;
 
   // Calcul du solde cumulé SE FAIT ICI (au moment du rendu)
-  let currentBalance = 0;
+  // NOUVEAU BLOC : Calcul du solde séparé pour chaque produit
+  const balances = {};
   const movementsWithBalance = movements.map((m) => {
-    currentBalance += Number(m.quantity);
-    return { ...m, runningBalance: currentBalance };
+    const pid = m.product_id;
+    balances[pid] = (balances[pid] || 0) + Number(m.quantity);
+    return { ...m, runningBalance: balances[pid] };
   });
 
   return (

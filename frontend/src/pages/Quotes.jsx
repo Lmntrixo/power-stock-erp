@@ -3,21 +3,36 @@ import { useNavigate } from "react-router-dom";
 import { apiFetch } from "../api/client";
 import { useAuth } from "../context/useAuth";
 
+
+
+
 export default function Quotes() {
-  const { activeShop, enterprise } = useAuth();
+  const { activeShopId, enterprise } = useAuth();
   const [quotes, setQuotes] = useState([]);
+  const [customers, setCustomers] = useState([]); // <-- NOUVEAU
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (!activeShop) return;
-    apiFetch(`/quotes?shop_id=${activeShop.id}`).then(setQuotes).catch(console.error);
-  }, [activeShop]);
+    if (!activeShopId) return;
+    Promise.all([
+      apiFetch(`/quotes?shop_id=${activeShopId}`),
+      apiFetch("/customers") // <-- NOUVEAU
+    ]).then(([q, c]) => {
+      setQuotes(q);
+      setCustomers(c);
+    }).catch(console.error);
+  }, [activeShopId]);
+
+  const getCustomerName = (quote) => {
+    if (quote.customer_name) return quote.customer_name; // Client occasionnel
+    if (!quote.customer_id) return "Client anonyme";
+    const c = customers.find(cust => cust.id === quote.customer_id);
+    return c ? c.name : "Client inconnu";
+  };
 
   const sendWhatsApp = (quote) => {
-    // On construit le message WhatsApp
-    const text = `Bonjour, voici votre devis *${quote.quote_number}* de la part de ${enterprise?.name || "notre boutique"}.\nMontant Total : *${Number(quote.total_amount).toLocaleString("fr-FR")} XAF*.\nMerci de votre confiance.`;
-    const url = `https://wa.me/?text=${encodeURIComponent(text)}`;
-    window.open(url, "_blank");
+    const text = `Bonjour, voici votre devis *${quote.quote_number}* de la part de ${enterprise?.name || "notre boutique"}.\nMontant Total : *${Number(quote.total_amount).toLocaleString("fr-FR")} XAF*.\nMerci.`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank");
   };
 
   return (
@@ -43,7 +58,7 @@ export default function Quotes() {
             {quotes.map((q) => (
               <tr key={q.id} className="border-t">
                 <td className="px-4 py-2 font-mono text-xs">{q.quote_number}</td>
-                <td className="px-4 py-2">{q.customer_name || "Client inconnu"}</td>
+                <td className="px-4 py-2">{getCustomerName(q)}</td> {/* <-- CORRIGÉ */}
                 <td className="px-4 py-2 text-right font-bold">{Number(q.total_amount).toLocaleString("fr-FR")} F</td>
                 <td className="px-4 py-2 text-center flex justify-center gap-2">
                   <button onClick={() => window.print()} className="text-blue-600 font-medium">PDF</button>

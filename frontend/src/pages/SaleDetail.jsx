@@ -8,10 +8,13 @@ export default function SaleDetail() {
   const navigate = useNavigate();
   const [sale, setSale] = useState(null);
   const [error, setError] = useState("");
+   const [isReturning, setIsReturning] = useState(false);
 
   const [returnItem, setReturnItem] = useState(null); // L'item qu'on veut retourner
   const [returnQty, setReturnQty] = useState(1);
   const [returnReason, setReturnReason] = useState("");
+  const [showCancelModal, setShowCancelModal] = useState(false);
+  const [cancelReason, setCancelReason] = useState("");
 
   useEffect(() => {
     apiFetch(`/sales/${id}`).then(setSale).catch((err) => setError(err.message));
@@ -26,6 +29,29 @@ export default function SaleDetail() {
   }
 
   if (!sale) return <div className="p-4">Chargement...</div>;
+    async function handleCancelSale() {
+    if (!confirm("Voulez-vous vraiment annuler cette vente ? Le stock sera remis en rayon.")) return;
+    try {
+      await apiFetch(`/sales/${id}/cancel`, { method: "POST" });
+      alert("Vente annulée avec succès.");
+      navigate("/ventes");
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+    async function submitCancel() {
+    if (!cancelReason.trim()) return alert("Le motif est obligatoire");
+    try {
+      await apiFetch(`/sales/${id}/cancel`, { 
+        method: "POST",
+        body: JSON.stringify({ reason: cancelReason })
+      });
+      alert("Vente annulée et stock remis à jour.");
+      navigate("/ventes");
+    } catch (err) {
+      alert(err.message);
+    }
+  }
 
   return (
     <div className="max-w-2xl mx-auto space-y-4">
@@ -86,6 +112,42 @@ export default function SaleDetail() {
             <span>{Number(sale.amount_paid).toLocaleString("fr-FR")} F</span>
           </div>
         </div>
+                {/* Bouton d'annulation - visible uniquement si la vente n'est pas déjà annulée */}
+                {sale.status !== "cancelled" && (
+          <div className="pt-4 border-t mt-4">
+            <button
+              onClick={() => setShowCancelModal(true)}
+              className="w-full py-2 rounded-lg bg-red-50 text-red-700 border border-red-200 text-sm font-medium hover:bg-red-100"
+            >
+              Annuler complètement cette vente
+            </button>
+          </div>
+        )}
+        
+        {/* MODAL D'ANNULATION */}
+        {showCancelModal && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+            <div className="bg-white rounded-xl p-6 max-w-sm w-full space-y-4">
+              <h2 className="font-bold text-lg text-red-600">Annuler la vente ?</h2>
+              <p className="text-sm text-slate-600">Cette action va remettre les produits en stock {sale.amount_paid > 0 ? "et générer un remboursement de " + Number(sale.amount_paid).toLocaleString("fr-FR") + " XAF." : "."}</p>
+              
+              <div>
+                <label className="text-xs font-medium text-slate-600">Motif de l'annulation</label>
+                <input 
+                  value={cancelReason} 
+                  onChange={(e) => setCancelReason(e.target.value)} 
+                  placeholder="Ex: Erreur de caisse, client a changé d'avis..." 
+                  className="w-full mt-1 px-3 py-2 border rounded-lg text-sm" 
+                />
+              </div>
+
+              <div className="flex gap-2 pt-2">
+                <button onClick={() => setShowCancelModal(false)} className="flex-1 py-2 bg-slate-100 rounded-lg text-sm">Fermer</button>
+                <button onClick={submitCancel} className="flex-1 py-2 bg-red-600 text-white rounded-lg text-sm font-medium">Confirmer</button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {sale.payments.length > 0 && (
           <div className="border-t pt-3">
@@ -127,7 +189,9 @@ export default function SaleDetail() {
             <div className="flex justify-end gap-2 pt-2">
               <button onClick={() => setReturnItem(null)} className="px-4 py-2 text-sm bg-slate-100 rounded-lg">Annuler</button>
               <button 
+              disabled={isReturning}
                 onClick={async () => {
+                  setIsReturning(true);
                   try {
                     // On utilise l'API stock-movements directement
                     await apiFetch("/stock-movements", {
@@ -148,11 +212,13 @@ export default function SaleDetail() {
                     window.location.reload();
                   } catch (err) {
                     alert(err.message);
+                  }finally {
+                    setIsReturning(false);
                   }
                 }}
-                className="px-4 py-2 text-sm bg-emerald-600 text-white rounded-lg"
+                className="px-4 py-2 text-sm bg-emerald-600 text-white rounded-lg disabled:opacity-50"
               >
-                Valider le retour
+                {isReturning ? "Enregistrement..." : "Valider le retour"}
               </button>
             </div>
           </div>

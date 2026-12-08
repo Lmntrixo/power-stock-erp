@@ -336,134 +336,55 @@ class SalesService:
         return payment
 
     #cancel pour annuler la vente
-
-    def cancel(self, order_id: UUID, entreprise_id: UUID, current_user: UUID) -> SalesOrder:
-        """Annule une vente.
-        
-        ANALOGIE : le client change d'avis (ou erreur de caisse).
-        
-        REGLES :
-        - Si 'draft' : simple passage a 'cancelled' (aucun mouvement, aucun paiement)
-        - Si 'confirmed'/'partially_paid' avec amount_paid=0 : 
-            -> cree des mouvements 'customer_return' (annule la sortie de stock)
-            -> statut 'cancelled'
-        - Si 'paid' ou amount_paid>0 : REFUSE (remboursement manuel, decision D3 = A)
-        
-        ATOMICITE : comme confirm, tout ou rien.
-        """
+    def cancel(self, order_id: UUID, entreprise_id: UUID, current_user: UUID, reason: str = "Annulation manuelle"):
         order = self.repo.get_by_id(order_id, entreprise_id)
         if order is None:
             raise HTTPException(404, "Vente introuvable")
-        
         if order.status == "cancelled":
-            raise HTTPException(400, "Vente deja annulee")
-        
-        if order.status == "paid" or order.amount_paid > Decimal("0"):
-            raise HTTPException(
-                400,
-                "Impossible d'annuler une vente avec paiements. "
-                "Effectuez un remboursement manuel via la caisse.",
-            )
-        
-        if order.status == "draft":
-            # Cas simple : aucun mouvement n'a ete cree
-            order.status = "cancelled"
-            self.db.commit()
-            self.db.refresh(order)
-            return order
-        
-        # Cas 'confirmed' : on doit annuler les mouvements de stock
-        # ANALOGIE : le client rapporte la marchandise, on la remet en rayon.
+            raise HTTPException(400, "Vente déjà annulée")
+
         try:
+            # 1. Remettre le stock
             for item in order.items:
-                # Mouvement 'customer_return' (entree positive) : compense le 'sale' negatif
                 self.stock_service.create_movement(
                     entreprise_id=entreprise_id,
                     shop_id=order.shop_id,
                     product_id=item.product_id,
                     movement_type=MovementType.customer_return,
-                    quantity=item.quantity,           # POSITIVE (retour au stock)
+                    quantity=item.quantity,
                     unit_cost=item.unit_cost,
                     reference_type="sales_order_cancel",
                     reference_id=order.id,
-                    reason=f"Annulation vente {order.order_number}",
+                    reason=reason,
                     created_by=current_user,
                     commit=False,
                 )
+            
+            # 2. Si la vente était payée, on enregistre un remboursement (paiement négatif)
+            if order.amount_paid > 0:
+                from app.sales.models import Payment
+                from datetime import datetime, timezone
+                refund = Payment(
+                    entreprise_id=entreprise_id,
+                    shop_id=order.shop_id,
+                    order_id=order.id,
+                    method="cash", # Par défaut
+                    amount=-order.amount_paid, # Montant négatif
+                    status="confirmed",
+                    paid_at=datetime.now(timezone.utc),
+                    received_by=current_user
+                )
+                self.db.add(refund)
             
             order.status = "cancelled"
             self.db.commit()
             self.db.refresh(order)
             return order
-        
         except Exception:
             self.db.rollback()
-            raise
+            raise    
+
     # methode pour calculer le profit d'une vente
-
-    def cancel(self, order_id: UUID, entreprise_id: UUID, current_user: UUID) -> SalesOrder:
-        """Annule une vente.
-        
-        ANALOGIE : le client change d'avis (ou erreur de caisse).
-        
-        REGLES :
-        - Si 'draft' : simple passage a 'cancelled' (aucun mouvement, aucun paiement)
-        - Si 'confirmed'/'partially_paid' avec amount_paid=0 : 
-            -> cree des mouvements 'customer_return' (annule la sortie de stock)
-            -> statut 'cancelled'
-        - Si 'paid' ou amount_paid>0 : REFUSE (remboursement manuel, decision D3 = A)
-        
-        ATOMICITE : comme confirm, tout ou rien.
-        """
-        order = self.repo.get_by_id(order_id, entreprise_id)
-        if order is None:
-            raise HTTPException(404, "Vente introuvable")
-        
-        if order.status == "cancelled":
-            raise HTTPException(400, "Vente deja annulee")
-        
-        if order.status == "paid" or order.amount_paid > Decimal("0"):
-            raise HTTPException(
-                400,
-                "Impossible d'annuler une vente avec paiements. "
-                "Effectuez un remboursement manuel via la caisse.",
-            )
-        
-        if order.status == "draft":
-            # Cas simple : aucun mouvement n'a ete cree
-            order.status = "cancelled"
-            self.db.commit()
-            self.db.refresh(order)
-            return order
-        
-        # Cas 'confirmed' : on doit annuler les mouvements de stock
-        # ANALOGIE : le client rapporte la marchandise, on la remet en rayon.
-        try:
-            for item in order.items:
-                # Mouvement 'customer_return' (entree positive) : compense le 'sale' negatif
-                self.stock_service.create_movement(
-                    entreprise_id=entreprise_id,
-                    shop_id=order.shop_id,
-                    product_id=item.product_id,
-                    movement_type=MovementType.customer_return,
-                    quantity=item.quantity,           # POSITIVE (retour au stock)
-                    unit_cost=item.unit_cost,
-                    reference_type="sales_order_cancel",
-                    reference_id=order.id,
-                    reason=f"Annulation vente {order.order_number}",
-                    created_by=current_user,
-                    commit=False,
-                )
-            
-            order.status = "cancelled"
-            self.db.commit()
-            self.db.refresh(order)
-            return order
-        
-        except Exception:
-            self.db.rollback()
-            raise
-
     def get_profit(self, order_id: UUID, entreprise_id: UUID) -> dict:
         """Calcule le benefice d'une vente.
         

@@ -8,23 +8,29 @@ body {
 }
 
 /* --- Styles pour l'impression PDF --- */
+
 @media print {
-  /* Cache tout le site (sidebar, header, boutons) */
-  body > * {
-    display: none !important;
+  /* Cache tout le contenu de la page */
+  body * {
+    visibility: hidden;
   }
-  /* Affiche uniquement la div avec cette classe */
+  /* Affiche uniquement la zone d'impression et ses enfants */
+  .print-area, .print-area * {
+    visibility: visible;
+  }
+  /* Positionne la zone d'impression en haut à gauche */
   .print-area {
-    display: block !important;
     position: absolute;
     left: 0;
     top: 0;
     width: 100%;
-    padding: 20px;
+    padding: 0;
+    margin: 0;
     background: white;
+    box-shadow: none !important;
   }
-  /* Enlève les ombres et marges inutiles */
-  .print-area .no-print {
+  /* Cache les boutons d'action */
+  .no-print {
     display: none !important;
   }
 }
