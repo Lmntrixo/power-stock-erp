@@ -10,26 +10,24 @@ body {
 /* --- Styles pour l'impression PDF --- */
 
 @media print {
-  /* Cache tout le contenu de la page */
   body * {
     visibility: hidden;
   }
-  /* Affiche uniquement la zone d'impression et ses enfants */
   .print-area, .print-area * {
     visibility: visible;
   }
-  /* Positionne la zone d'impression en haut à gauche */
   .print-area {
     position: absolute;
-    left: 0;
+    left: 50%;                    /* ✅ Centrage horizontal */
     top: 0;
+    transform: translateX(-50%);  /* ✅ Compense le left: 50% */
     width: 100%;
-    padding: 0;
+    max-width: 21cm;              /* ✅ Largeur A4 standard */
+    padding: 1.5cm;               /* ✅ Marges A4 */
     margin: 0;
     background: white;
     box-shadow: none !important;
   }
-  /* Cache les boutons d'action */
   .no-print {
     display: none !important;
   }

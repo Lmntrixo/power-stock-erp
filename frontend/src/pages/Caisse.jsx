@@ -578,7 +578,7 @@ function ReceiptModal({ sale, products = [], customers = [], onClose }) {
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
       {/* La classe print-area est utilisée par le CSS d'impression */}
-      <div className="print-area bg-white rounded-2xl p-8 max-w-md w-full space-y-6 shadow-2xl">
+      <div className="print-area bg-white rounded-2xl p-8 max-w-2xl w-full space-y-6 shadow-2xl">
         
         {/* En-tête Entreprise */}
         <div className="text-center border-b-2 border-slate-200 pb-4">
