@@ -23,6 +23,7 @@ const DESKTOP_NAV = [
   { to: "/clients", label: "Clients", icon: "👥" },
   { to: "/ventes", label: "Ventes", icon: "🧾" },
   { to: "/equipe", label: "Équipe / Boutiq.", icon: "⚙️", roles: ["owner", "manager"] },
+  { to: "/parametres", label: "Paramètres", icon: "⚙️", roles: ["owner"] },
 ];
 
 export default function MobileLayout() {
@@ -102,7 +103,7 @@ export default function MobileLayout() {
                 value={activeShopId}
                 onChange={(e) => setActiveShopId(e.target.value)}
                 aria-label="Boutique active"
-                className="w-full max-w-[200px] text-sm font-semibold text-slate-900 bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1.5 truncate focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="w-full max-w-200px text-sm font-semibold text-slate-900 bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1.5 truncate focus:outline-none focus:ring-2 focus:ring-emerald-500"
               >
                 {shops.map((shop) => (
                   <option key={shop.id} value={shop.id}>

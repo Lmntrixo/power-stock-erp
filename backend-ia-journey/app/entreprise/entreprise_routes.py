@@ -5,7 +5,12 @@ from app.entreprise.entreprise_repository import EntrepriseRepository
 from sqlalchemy.orm import Session
 from app.entreprise.entreprise_service import EntrepriseService
 from fastapi import HTTPException,status    
-from fastapi import APIRouter,Depends
+from fastapi import APIRouter,Depends, UploadFile, File
+import os, uuid
+from pathlib import Path
+UPLOAD_DIR = Path("app/static/logos")
+UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+
 from app.core.database.dependancies import get_db,require_roles,get_current_entreprise
 from uuid import UUID as uuid
 from app.users.schema import RoleEnum
@@ -61,3 +66,81 @@ def deleting_entreprise(db:Session=Depends(get_db),entreprise_id:uuid=Depends(ge
         return EntrepriseService(db).delete_an_enreprise(entreprise_id)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail=str(exc)) from exc
+
+@router.post("/me/logo", response_model=EntrepriseResponse)
+async def upload_logo(
+    file: UploadFile = File(...),
+    entreprise_id: uuid= Depends(get_current_entreprise),
+    current_user: APPUser = Depends(require_roles(RoleEnum.owner)),
+    db: Session = Depends(get_db),
+):
+    """Upload du logo de l'entreprise."""
+    # Validation
+    if not file.content_type.startswith("image/"):
+        raise HTTPException(400, "Le fichier doit être une image (PNG, JPG...)")
+    
+    ext = file.filename.split(".")[-1].lower()
+    if ext not in ["png", "jpg", "jpeg", "svg", "webp"]:
+        raise HTTPException(400, "Format d'image non supporté")
+    
+    # Sauvegarde
+    filename = f"{entreprise_id}.{ext}"
+    filepath = UPLOAD_DIR / filename
+    content = await file.read()
+    
+    if len(content) > 2 * 1024 * 1024:  # 2 MB max
+        raise HTTPException(400, "Le logo ne doit pas dépasser 2 Mo")
+    
+    with open(filepath, "wb") as f:
+        f.write(content)
+    
+    # Met à jour l'entreprise
+    entreprise = db.query(Entreprise).filter(Entreprise.id == entreprise_id).first()
+    entreprise.logo_url = f"/static/logos/{filename}"
+    db.commit()
+    db.refresh(entreprise)
+    return entreprise
+
+from fastapi import UploadFile, File
+from pathlib import Path
+
+UPLOAD_DIR = Path("app/static/logos")
+UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+
+
+@router.post("/me/logo", response_model=EntrepriseResponse)
+async def upload_logo(
+    file: UploadFile = File(...),
+    entreprise_id: UUID = Depends(get_current_entreprise),
+    current_user: APPUser = Depends(require_roles(RoleEnum.owner)),
+    db: Session = Depends(get_db),
+):
+    """Upload du logo de l'entreprise."""
+    # Validation type MIME
+    if not file.content_type or not file.content_type.startswith("image/"):
+        raise HTTPException(400, "Le fichier doit être une image (PNG, JPG, SVG, WebP)")
+
+    ext = file.filename.split(".")[-1].lower()
+    if ext not in ["png", "jpg", "jpeg", "svg", "webp"]:
+        raise HTTPException(400, "Format non supporté. Utilisez PNG, JPG, SVG ou WebP")
+
+    # Lecture + validation taille
+    content = await file.read()
+    if len(content) > 2 * 1024 * 1024:  # 2 MB
+        raise HTTPException(400, "Le logo ne doit pas dépasser 2 Mo")
+
+    # Sauvegarde (on remplace l'ancien logo du même nom)
+    filename = f"{entreprise_id}.{ext}"
+    filepath = UPLOAD_DIR / filename
+    with open(filepath, "wb") as f:
+        f.write(content)
+
+    # Mise à jour entreprise
+    entreprise = db.query(Entreprise).filter(Entreprise.id == entreprise_id).first()
+    if entreprise is None:
+        raise HTTPException(404, "Entreprise introuvable")
+
+    entreprise.logo_url = f"/static/logos/{filename}"
+    db.commit()
+    db.refresh(entreprise)
+    return entreprise

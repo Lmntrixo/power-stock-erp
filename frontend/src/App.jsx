@@ -5,8 +5,9 @@ import MobileLayout from './layouts/MobileLayout.jsx'
 import  Login from "./pages/Login.jsx"
 import  Catalogue  from "./pages/Catalogue.jsx"
 import Shops from "./pages/Shops";
-
+import EnterpriseSettings from "./pages/EntrepriseSettings";
 import Dashboard from "./pages/Dashboard";
+import PublicInvoice from "./pages/PublicInvoice.jsx";
 
 import ProductForm from "./pages/ProductForm";
 import AdjustStock from "./pages/AdjustStock";
@@ -114,6 +115,7 @@ export default function App() {
               <Register />
             } 
             />
+            <Route path="/facture/:id" element={<PublicInvoice />} />
             <Route 
               
               element={
@@ -122,6 +124,7 @@ export default function App() {
                 </ProtectedRoute>
               } 
               >
+                <Route path="/parametres" element={<EnterpriseSettings />} />
                 <Route path="/" element={<Dashboard />}/>
                 <Route path="/boutiques" element={<Shops />} />
                 <Route
@@ -196,6 +199,8 @@ export default function App() {
 
               <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      
     </AuthProvider>
+    
   );
 }

@@ -575,6 +575,21 @@ function ReceiptModal({ sale, products = [], customers = [], onClose }) {
     return c ? c.name : "Client inconnu";
   };
 
+    const getCustomer = () => {
+    if (!sale.customer_id) return null;
+    return customers.find((cust) => cust.id === sale.customer_id);
+  };
+      const copyPublicLink = () => {
+    const url = `${window.location.origin}/facture/${sale.id}`;
+    navigator.clipboard.writeText(url);
+    alert("Lien copié ! Le client peut ouvrir cette URL sans se connecter.");
+  };
+
+  const sendWhatsAppInvoice = () => {
+    const text = `Bonjour, voici votre facture *${sale.order_number}*.\nMontant : *${Number(sale.total_amount).toLocaleString("fr-FR")} XAF*.\nVoir la facture : ${window.location.origin}/facture/${sale.id}`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank");
+  };
+
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
       {/* La classe print-area est utilisée par le CSS d'impression */}
@@ -582,23 +597,41 @@ function ReceiptModal({ sale, products = [], customers = [], onClose }) {
         
         {/* En-tête Entreprise */}
         <div className="text-center border-b-2 border-slate-200 pb-4">
-          <h1 className="text-2xl font-black uppercase tracking-wide text-slate-900">
-            {enterprise?.name || "MON ENTREPRISE"}
-          </h1>
-          <p className="text-sm font-semibold text-slate-700 mt-1">
-            🏪 {activeShop?.name} - {activeShop?.ville}
-          </p>
-          <p className="text-xs text-slate-500">
-            📞 {activeShop?.phone_number || enterprise?.phone_number || ""} 
-            {enterprise?.email ? ` | ✉️ ${enterprise.email}` : ""}
-          </p>
-        </div>
+  {/* Logo si présent */}
+  {enterprise?.logo_url && (
+    <img 
+      src={`${import.meta.env.VITE_API_URL?.replace("/api", "")}${enterprise.logo_url}`}
+      alt="Logo"
+      className="h-16 mx-auto mb-2 object-contain"
+    />
+  )}
+  
+  <h1 className="text-2xl font-black uppercase text-slate-900">
+    {enterprise?.name || "MON ENTREPRISE"}
+  </h1>
+  <p className="text-sm font-semibold text-slate-700">
+    🏪 {activeShop?.name} - {activeShop?.ville}
+  </p>
+  <p className="text-xs text-slate-500">
+    📞 {activeShop?.phone_number || enterprise?.phone_number || ""}
+    {enterprise?.email && ` | ✉️ ${enterprise.email}`}
+  </p>
+  {enterprise?.niu && (
+    <p className="text-xs text-slate-500">NIU : {enterprise.niu}</p>
+  )}
+  {enterprise?.legal_mention && (
+    <p className="text-xs text-slate-500 italic">{enterprise.legal_mention}</p>
+  )}
+</div>
 
         {/* Infos Document */}
         <div className="flex justify-between text-sm">
           <div>
             <p className="text-xs text-slate-400 uppercase font-bold">Facturé à</p>
             <p className="font-semibold text-slate-800">{getCustomerName()}</p>
+            {getCustomer()?.niu && (
+  <p className="text-xs text-slate-500">NIU : {getCustomer().niu}</p>
+)}
           </div>
           <div className="text-right">
             <p className="text-xs text-slate-400 uppercase font-bold">Détails</p>
@@ -653,17 +686,43 @@ function ReceiptModal({ sale, products = [], customers = [], onClose }) {
 
         <div className="text-center text-xs text-slate-400 pt-4 border-t border-slate-100">
           <p>Vendeur : {user?.name} ({user?.role})</p>
+          <p className="text-center text-xs font-bold text-slate-700 uppercase tracking-wide">
+  Facture Normalisée
+          </p>
+          
           <p className="mt-1 font-semibold">Merci de votre visite !</p>
         </div>
 
         {/* Actions (cachées à l'impression) */}
-        <div className="flex gap-2 pt-4 no-print">
-          <button onClick={() => window.print()} className="flex-1 py-3 rounded-xl bg-slate-800 text-white text-sm font-medium hover:bg-slate-900 transition">
-            🖨️ Enregistrer en PDF
-          </button>
-          <button onClick={onClose} className="flex-1 py-3 rounded-xl bg-emerald-600 text-white text-sm font-medium hover:bg-emerald-700 transition">
-            Nouvelle vente
-          </button>
+                 <div className="flex flex-col gap-2 pt-4 no-print">
+          <div className="flex gap-2">
+            <button
+              onClick={sendWhatsAppInvoice}
+              className="flex-1 py-2 bg-green-600 text-white rounded-xl text-sm font-medium hover:bg-green-700 transition"
+            >
+              📱 Envoyer sur WhatsApp
+            </button>
+            <button
+              onClick={copyPublicLink}
+              className="flex-1 py-2 bg-blue-50 text-blue-700 border border-blue-200 rounded-xl text-sm font-medium hover:bg-blue-100 transition"
+            >
+              🔗 Copier le lien
+            </button>
+          </div>
+          <div className="flex gap-2">
+            <button
+              onClick={() => window.print()}
+              className="flex-1 py-2 bg-slate-800 text-white rounded-xl text-sm font-medium hover:bg-slate-900 transition"
+            >
+              🖨️ Enregistrer en PDF
+            </button>
+            <button
+              onClick={onClose}
+              className="flex-1 py-2 bg-emerald-600 text-white rounded-xl text-sm font-medium hover:bg-emerald-700 transition"
+            >
+              Nouvelle vente
+            </button>
+          </div>
         </div>
       </div>
     </div>

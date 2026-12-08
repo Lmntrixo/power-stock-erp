@@ -118,3 +118,23 @@ class SaleProfitRead(BaseModel):
     cost: Decimal           # SUM(unit_cost * quantity)
     profit: Decimal         # revenue - cost
     margin_percent: Decimal # (profit / revenue) * 100, 0 si revenue=0
+
+
+class PublicInvoiceRead(SalesOrderRead):
+    # Informations entreprise
+    enterprise_name: Optional[str] = None
+    enterprise_address: Optional[str] = None
+    enterprise_phone: Optional[str] = None
+    enterprise_email: Optional[str] = None
+    enterprise_niu: Optional[str] = None
+    enterprise_logo_url: Optional[str] = None
+    enterprise_legal_mention: Optional[str] = None
+    
+    # Informations boutique
+    shop_name: Optional[str] = None
+    shop_ville: Optional[str] = None
+    
+    # Informations client & vendeur
+    customer_name: Optional[str] = None
+    customer_niu: Optional[str] = None
+    sold_by_name: Optional[str] = None

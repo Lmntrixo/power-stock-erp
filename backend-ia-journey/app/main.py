@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 from sqlalchemy import text
+from fastapi.staticfiles import StaticFiles
 
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.database.connection import engine
@@ -17,9 +18,16 @@ from app.stock_movements.stock_movement_routes import router as stock_movement_r
 from app.purchase.purchase_routes import router as purchase_router
 from app.sales.sales_routes import router as sales_router
 from app.sales.dashboard_routes import router as dashboard_router
+from app.sales.public_routes import router as public_router
 
 from app.quote.routes import router as quote_router
+import os
+
 app = FastAPI(title="backend Engineering project")
+app.mount("/static", StaticFiles(directory="app/static"), name="static")
+# Créer le dossier si absent (en cas de fresh install en Docker)
+os.makedirs("app/static/logos", exist_ok=True)
+
 
 
 app.add_middleware(
@@ -58,3 +66,5 @@ app.include_router(purchase_router)
 app.include_router(sales_router)
 app.include_router(dashboard_router)
 app.include_router(quote_router)
+
+app.include_router(public_router)

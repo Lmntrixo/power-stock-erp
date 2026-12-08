@@ -22,6 +22,9 @@ class EntrepriseUpdate(BaseModel):
     phone_number: Optional[str] = Field(None, max_length=20)
     business_type: Optional[str] = Field(None, max_length=100)
     currency: Optional[str] = Field(None, max_length=10)
+    niu: Optional[str] = None
+    legal_mention: Optional[str] = None
+    logo_url: Optional[str] = None        # ✅ AJOUTÉ
     is_active: bool = Field(default=True)
 
 class EntrepriseResponse(BaseModel):
@@ -33,6 +36,9 @@ class EntrepriseResponse(BaseModel):
     business_type: str
     currency: str
     is_active: bool
+ # ✅ AJOUTÉS
+    niu: Optional[str] = None
+    legal_mention: Optional[str] = None
+    logo_url: Optional[str] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)  # ✅ Format Pydantic v2

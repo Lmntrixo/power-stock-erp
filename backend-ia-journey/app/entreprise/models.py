@@ -14,6 +14,11 @@ class Entreprise(Base, BaseModelMixin):
     currency = Column(String(10),default="XAF", nullable=True)
     is_active = Column(Boolean, default=True, nullable=False)
 
+    # Nouvelles colonnes
+    niu = Column(String(50), nullable=True)              # Numéro d'Identifiant Unique (DGI)
+    logo_url = Column(String(500), nullable=True)        # Chemin vers le logo
+    legal_mention = Column(String(255), nullable=True)   # Ex: "Pharmacie autorisée N°XXXX"
+
 
     # Relationships
     # Add any relationships if needed in the future
