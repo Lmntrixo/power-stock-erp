@@ -260,6 +260,22 @@ class SalesService:
         order = self.repo.get_by_id(order_id, entreprise_id)
         if order is None:
             raise HTTPException(404, "Vente introuvable")
+        # Calculer les retours déjà effectués pour cette vente
+        from app.stock_movements.models import StockMovement
+        from sqlalchemy import func
+        
+        returns = self.db.query(
+            StockMovement.product_id,
+            func.sum(StockMovement.quantity).label('qty')
+        ).filter(
+            StockMovement.reference_id == order.id,
+            StockMovement.movement_type == "customer_return"
+        ).group_by(StockMovement.product_id).all()
+        
+        returns_map = {str(r.product_id): float(r.qty) for r in returns}
+        
+        for item in order.items:
+            item.returned_quantity = returns_map.get(str(item.product_id), 0.0)
         return order
 
     def list_all(self, entreprise_id: UUID, **filters):
@@ -337,39 +353,41 @@ class SalesService:
 
     #cancel pour annuler la vente
     def cancel(self, order_id: UUID, entreprise_id: UUID, current_user: UUID, reason: str = "Annulation manuelle"):
-        order = self.repo.get_by_id(order_id, entreprise_id)
-        if order is None:
-            raise HTTPException(404, "Vente introuvable")
+        order = self.get_by_id(order_id, entreprise_id) # Utilise get_by_id pour avoir les retours
+        
         if order.status == "cancelled":
             raise HTTPException(400, "Vente déjà annulée")
 
         try:
-            # 1. Remettre le stock
+            # 1. Remettre le stock (uniquement la quantité RESTANTE)
             for item in order.items:
-                self.stock_service.create_movement(
-                    entreprise_id=entreprise_id,
-                    shop_id=order.shop_id,
-                    product_id=item.product_id,
-                    movement_type=MovementType.customer_return,
-                    quantity=item.quantity,
-                    unit_cost=item.unit_cost,
-                    reference_type="sales_order_cancel",
-                    reference_id=order.id,
-                    reason=reason,
-                    created_by=current_user,
-                    commit=False,
-                )
+                qty_to_return = float(item.quantity) - item.returned_quantity
+                
+                if qty_to_return > 0:
+                    self.stock_service.create_movement(
+                        entreprise_id=entreprise_id,
+                        shop_id=order.shop_id,
+                        product_id=item.product_id,
+                        movement_type=MovementType.customer_return,
+                        quantity=qty_to_return,
+                        unit_cost=item.unit_cost,
+                        reference_type="sales_order_cancel",
+                        reference_id=order.id,
+                        reason=reason,
+                        created_by=current_user,
+                        commit=False,
+                    )
             
-            # 2. Si la vente était payée, on enregistre un remboursement (paiement négatif)
-            if order.amount_paid > 0:
+            # 2. Remboursement (paiement négatif) si la vente était payée
+            if float(order.amount_paid) > 0:
                 from app.sales.models import Payment
                 from datetime import datetime, timezone
                 refund = Payment(
                     entreprise_id=entreprise_id,
                     shop_id=order.shop_id,
                     order_id=order.id,
-                    method="cash", # Par défaut
-                    amount=-order.amount_paid, # Montant négatif
+                    method="cash", 
+                    amount=-float(order.amount_paid), 
                     status="confirmed",
                     paid_at=datetime.now(timezone.utc),
                     received_by=current_user
@@ -382,7 +400,7 @@ class SalesService:
             return order
         except Exception:
             self.db.rollback()
-            raise    
+            raise 
 
     # methode pour calculer le profit d'une vente
     def get_profit(self, order_id: UUID, entreprise_id: UUID) -> dict:

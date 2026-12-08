@@ -126,6 +126,7 @@ class OrderItem(BaseModelMixin, TenantMixin, Base):
     line_total = Column(Numeric(12, 2), nullable=False)
     # AJOUT : relation vers Product pour accéder au nom/sku
     product = relationship("Product")
+    returned_quantity = 0 
     sales_order = relationship("SalesOrder", back_populates="items")
 
     @property
@@ -136,11 +137,9 @@ class OrderItem(BaseModelMixin, TenantMixin, Base):
     def product_sku(self):
         return self.product.sku if self.product else "—"
 
-    @property
-    def returned_quantity(self):
-        # Cette propriété sera calculée dynamiquement (on l'ajoutera dans le service si besoin)
-        return 0
-
+        # Attribut de classe (non persisté en base), utilisé pour stocker temporairement
+    # la quantité déjà retournée (calculée dans le service)
+    returned_quantity = 0
 class Payment(BaseModelMixin, TenantMixin, Base):
     """
     Un paiement sur une vente.
