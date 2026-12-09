@@ -8,6 +8,7 @@ import Shops from "./pages/Shops";
 import EnterpriseSettings from "./pages/EntrepriseSettings";
 import Dashboard from "./pages/Dashboard";
 import PublicInvoice from "./pages/PublicInvoice.jsx";
+import Expenses from "./pages/Expenses";
 
 import ProductForm from "./pages/ProductForm";
 import AdjustStock from "./pages/AdjustStock";
@@ -154,6 +155,7 @@ export default function App() {
                   path="/proformas"
                   element={<Quotes />}
                 />
+                <Route path="/depenses" element={<Expenses />} />
                 <Route path="/proformas/nouveau" element={<QuoteForm />} />
                 <Route
                   path="/achats"

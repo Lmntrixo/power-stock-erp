@@ -19,6 +19,7 @@ from app.stock_movements import models
 from app.purchase import models
 from app.sales import models
 import app.quote.models  # <-- AJOUTE CETTE LIGNE
+import app.expenses.models
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
