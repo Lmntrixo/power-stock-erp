@@ -1,5 +1,5 @@
 from uuid import UUID
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query,HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.database.dependancies import get_db, get_current_entreprise, require_roles

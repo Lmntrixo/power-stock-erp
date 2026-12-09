@@ -13,7 +13,7 @@ export default function QuoteForm() {
   const [customerId, setCustomerId] = useState("");
   const [customerName, setCustomerName] = useState(""); // Pour client occasionnel
   const [items, setItems] = useState([]); // [{ product_id, label, quantity, unit_price }]
-  
+  const [validUntil, setValidUntil] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -61,6 +61,7 @@ export default function QuoteForm() {
         shop_id: activeShopId,
         customer_id: customerId || null,
         customer_name: customerName || null,
+        valid_until: validUntil ? new Date(validUntil).toISOString() : null,
         items: items.map(i => ({
           product_id: i.product_id || null,
           label: i.label,
@@ -107,6 +108,15 @@ export default function QuoteForm() {
                 {customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </div>
+                      <div>
+            <label className="text-xs font-medium text-slate-600">Date de validité du devis (Optionnel)</label>
+            <input
+              type="date"
+              value={validUntil}
+              onChange={(e) => setValidUntil(e.target.value)}
+              className="w-full mt-1 px-3 py-2 border rounded-lg text-sm"
+            />
+          </div>
             <div>
               <label className="text-xs font-medium text-slate-600">OU Client occasionnel</label>
               <input

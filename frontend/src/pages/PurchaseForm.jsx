@@ -22,7 +22,7 @@ export default function PurchaseForm() {
       try {
         const [supp, prod] = await Promise.all([
           apiFetch("/suppliers"),
-          apiFetch("/products"),
+          apiFetch("/products?limit=500"),
         ]);
         setSuppliers(supp);
         setProducts(prod);

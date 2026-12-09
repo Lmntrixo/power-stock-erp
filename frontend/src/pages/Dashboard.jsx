@@ -25,7 +25,8 @@ export default function Dashboard() {
       setError("");
       try {
         const [statsData, alertsData] = await Promise.all([
-          apiFetch(`/dashboard/stats?period=${period}`),
+          //apiFetch(`/dashboard/stats?period=${period}`),
+          apiFetch(`/dashboard/stats?period=${period}&shop_id=${activeShopId}`),
           apiFetch(`/stock-alerts?shop_id=${activeShopId}`),   // ← shop_id requis
         ]);
         if (!cancelled) {
@@ -87,17 +88,12 @@ export default function Dashboard() {
         ))}
       </div>
 
-      {/* KPIs */}
+            {/* KPIs */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <StatCard label="Chiffre d'affaires" value={formatXAF(stats?.revenue)} icon="💰" color="emerald" />
-        <StatCard label="Bénéfice" value={formatXAF(stats?.profit)} icon="📈" color="blue" />
+        <StatCard label="Dépenses" value={formatXAF(stats?.expenses)} icon="💸" color="red" />
+        <StatCard label="Bénéfice Net" value={formatXAF(stats?.net_profit)} icon="📈" color="blue" />
         <StatCard label="Ventes" value={stats?.sales_count ?? 0} icon="🧾" color="slate" />
-        <StatCard
-          label="Alertes stock"
-          value={alerts.length}
-          icon="⚠️"
-          color={alerts.length > 0 ? "red" : "slate"}
-        />
       </div>
 
       {/* Top produits + Alertes */}

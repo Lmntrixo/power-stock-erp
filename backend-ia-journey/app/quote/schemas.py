@@ -17,17 +17,6 @@ class QuoteCreate(BaseModel):
     valid_until: Optional[datetime] = None
     items: list[QuoteItemCreate]
 
-class QuoteRead(BaseModel):
-    id: UUID
-    quote_number: str
-    status: str
-    total_amount: Decimal
-    valid_until: Optional[datetime] = None
-    created_at: datetime
-    customer_name: Optional[str] = None          # <-- bonus
-    items: list[QuoteItemRead] = []              # <-- LA LIGNE QUI MANQUAIT
-    model_config = ConfigDict(from_attributes=True)
-
 class QuoteItemRead(BaseModel):
     id: UUID
     product_id: Optional[UUID] = None
@@ -36,3 +25,21 @@ class QuoteItemRead(BaseModel):
     unit_price: Decimal
     line_total: Decimal
     model_config = ConfigDict(from_attributes=True)
+
+# ✅ QuoteRead est défini APRÈS QuoteItemRead
+class QuoteRead(BaseModel):
+    id: UUID
+    shop_id: UUID
+    quote_number: str
+    status: str
+    total_amount: Decimal
+    valid_until: Optional[datetime] = None
+    created_at: datetime
+    customer_id: Optional[UUID] = None
+    customer_name: Optional[str] = None
+    converted_order_id: Optional[UUID] = None
+    items: list[QuoteItemRead] = []
+    model_config = ConfigDict(from_attributes=True)
+
+class QuoteStatusUpdate(BaseModel):
+    status: str  # sent, accepted, expired, etc.

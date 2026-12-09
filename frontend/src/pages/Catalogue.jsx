@@ -285,16 +285,7 @@ export default function Catalogue() {
                   Stock : {product.quantity}
                 </span>
               </div>
-                    {/* Bouton "Charger plus" si on est à la limite */}
-              {filteredProducts.length >= limit && (
-                <button
-                  type="button"
-                  onClick={() => setLimit((l) => l + 50)}
-                  className="w-full py-3 rounded-xl bg-white border border-slate-200 text-slate-700 font-medium text-sm hover:bg-slate-50"
-                >
-                  Charger plus de produits ({products.length} charges {limit} limite)
-                </button>
-              )}
+    
 
                 <div className="flex gap-2 pt-1 border-t border-slate-100">
   {canManage && (
@@ -326,7 +317,18 @@ export default function Catalogue() {
 </div>
             </div>
           ))}
+          {/* Bouton "Charger plus" si on est à la limite */}
+              {filteredProducts.length >= limit && (
+                <button
+                  type="button"
+                  onClick={() => setLimit((l) => l + 50)}
+                  className="w-full py-3 rounded-xl bg-white border border-slate-200 text-slate-700 font-medium text-sm hover:bg-slate-50"
+                >
+                  Charger plus de produits ({products.length} charges {limit} limite)
+                </button>
+              )}
         </div>
+        
       )}
 
       {/* Bouton Nouveau produit (owner / manager uniquement) */}
@@ -370,7 +372,7 @@ export default function Catalogue() {
     const token = localStorage.getItem("access_token");
     // ⚠️ Comme c'est un téléchargement, on ne peut pas passer le token dans le header.
     // Le plus simple est de faire un fetch pour récupérer le fichier.
-    apiFetch(`/stock/export?shop_id=${activeShopId}`)
+    apiFetch(`/export?shop_id=${activeShopId}`)
       .then(csvText => {
         const blob = new Blob([csvText], { type: "text/csv;charset=utf-8;" });
         const url = URL.createObjectURL(blob);

@@ -21,7 +21,7 @@ from app.sales.dashboard_routes import router as dashboard_router
 from app.sales.public_routes import router as public_router
 
 from app.expenses.expense_routes import router as expense_router
-
+from app.cash.cash_routes import router as cash_router
 from app.quote.routes import router as quote_router
 import os
 
@@ -69,5 +69,5 @@ app.include_router(sales_router)
 app.include_router(dashboard_router)
 app.include_router(quote_router)
 app.include_router(expense_router)
-
+app.include_router(cash_router)
 app.include_router(public_router)

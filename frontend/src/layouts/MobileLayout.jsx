@@ -205,7 +205,7 @@ export default function MobileLayout() {
       </div>
 
       {/* Barre fixe en bas : uniquement sur Mobile */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 grid grid-cols-4 z-20">
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 grid grid-cols-5 z-20">
         {MOBILE_NAV.map((item) => (
           <NavLink
             key={item.to}

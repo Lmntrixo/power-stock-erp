@@ -35,7 +35,7 @@ export default function StockMovements() {
   const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
-    apiFetch("/products").then(setProducts).catch(() => {});
+    apiFetch("/products?limit=500").then(setProducts).catch(() => {});
   }, []);
 
   useEffect(() => {

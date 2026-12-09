@@ -2,20 +2,24 @@ import { useState, useEffect, useDeferredValue } from "react";
 import { useAuth } from "../context/useAuth";
 import { apiFetch } from "../api/client";
 import { formatQty, formatXAF } from "../utils/format";
+import { useLocation } from "react-router-dom"; // ✅ Ajout
 
 export default function Caisse() {
   const { activeShopId } = useAuth();
+  const location = useLocation(); // ✅ Ajout
+  const [sourceQuoteId, setSourceQuoteId] = useState(null); // Pour savoir si le panier vient d'un devis
 
-   const [showNewClient, setShowNewClient] = useState(false);
-   const [newClient, setNewClient] = useState({ name: "", phone: "" });
+  const [showNewClient, setShowNewClient] = useState(false);
+  const [newClient, setNewClient] = useState({ name: "", phone: "" });
+  
   // === État catalogue ===
   const [products, setProducts] = useState([]);
-  const [stockByProduct, setStockByProduct] = useState({}); // {product_id: quantity}
+  const [stockByProduct, setStockByProduct] = useState({});
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
 
-  // === État panier (local uniquement, pas en DB tant qu'on valide pas) ===
-  const [cart, setCart] = useState([]); // [{product, quantity, unit_price}]
+  // === État panier ===
+  const [cart, setCart] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [customerId, setCustomerId] = useState("");
   const [discountAmount, setDiscountAmount] = useState(0);
@@ -23,31 +27,39 @@ export default function Caisse() {
   // === État UI ===
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [currentSale, setCurrentSale] = useState(null); // la vente après confirm
+  const [currentSale, setCurrentSale] = useState(null);
   const [showPayment, setShowPayment] = useState(false);
   const [showReceipt, setShowReceipt] = useState(false);
 
-  // === Chargement initial : produits + stock + clients ===
+  // === État Session Caisse ===
+  const [currentSession, setCurrentSession] = useState(null);
+  const [showOpenModal, setShowOpenModal] = useState(false);
+  const [showCloseModal, setShowCloseModal] = useState(false);
+  const [initialAmount, setInitialAmount] = useState("0");
+  const [countedAmount, setCountedAmount] = useState("");
+
+  // Chargement initial : produits + stock + clients + session
   useEffect(() => {
     if (!activeShopId) return;
     let cancelled = false;
 
     async function load() {
       try {
-        const [prods, stock, custs] = await Promise.all([
-          apiFetch("/products"),
+        const [prods, stock, custs, session] = await Promise.all([
+          apiFetch("/products?limit=500"), // ou 1000 si tu veux être large
           apiFetch(`/stock?shop_id=${activeShopId}`),
           apiFetch("/customers"),
+          apiFetch(`/cash-sessions/current?shop_id=${activeShopId}`)
         ]);
         if (!cancelled) {
           setProducts(prods);
-          // Transformation du tableau de stock en dictionnaire pour lookup O(1)
           const stockMap = {};
           stock.forEach((s) => {
             stockMap[s.product_id] = Number(s.quantity);
           });
           setStockByProduct(stockMap);
           setCustomers(custs);
+          setCurrentSession(session);
         }
       } catch (err) {
         if (!cancelled) setError(err.message);
@@ -57,7 +69,58 @@ export default function Caisse() {
     return () => { cancelled = true; };
   }, [activeShopId]);
 
-  // === Recherche produits (filtre local, pas de fetch) ===
+    // ✅ Remplit le panier si on arrive depuis un devis converti
+  useEffect(() => {
+    if (location.state?.quoteItems && products.length > 0) {
+      const items = location.state.quoteItems;
+      
+      // Mappe les articles du devis avec les vrais produits du catalogue
+      const newCart = items.map((qi) => {
+        const prod = products.find((p) => p.id === qi.product_id);
+        if (!prod) return null; // Le produit a peut-être été supprimé
+        return {
+          product: prod,
+          quantity: Number(qi.quantity),
+          unit_price: Number(qi.unit_price)
+        };
+      }).filter(Boolean); // Retire les null
+
+      setCart(newCart);
+      if (location.state.customerId) setCustomerId(location.state.customerId);
+      
+      // On mémorise l'ID du devis pour le passer en "Converti" à la validation
+      if (location.state.quoteId) setSourceQuoteId(location.state.quoteId);
+      
+      // Nettoie l'historique pour éviter de recharger le panier si on rafraîchit la page
+      window.history.replaceState({}, document.title);
+    }
+  }, [location.state, products]);
+
+  // Fonctions Caisse
+  async function handleOpenSession() {
+    try {
+      await apiFetch("/cash-sessions/open", {
+        method: "POST",
+        body: JSON.stringify({ shop_id: activeShopId, initial_amount: Number(initialAmount) }),
+      });
+      setShowOpenModal(false);
+      const data = await apiFetch(`/cash-sessions/current?shop_id=${activeShopId}`);
+      setCurrentSession(data);
+    } catch (err) { alert(err.message); }
+  }
+
+  async function handleCloseSession() {
+    try {
+      await apiFetch(`/cash-sessions/${currentSession.session.id}/close`, {
+        method: "POST",
+        body: JSON.stringify({ counted_amount: Number(countedAmount) }),
+      });
+      setShowCloseModal(false);
+      setCurrentSession(null);
+      alert("Caisse fermée avec succès !");
+    } catch (err) { alert(err.message); }
+  }
+
   const filteredProducts = products.filter((p) => {
     const term = deferredSearch.trim().toLowerCase();
     return (
@@ -67,13 +130,11 @@ export default function Caisse() {
     );
   });
 
-  // === Ajouter un produit au panier ===
   function addToCart(product) {
     const stockAvailable = stockByProduct[product.id] || 0;
     const inCart = cart.find((item) => item.product.id === product.id);
     const currentQty = inCart ? inCart.quantity : 0;
 
-    // Empêche d'ajouter plus que le stock disponible
     if (currentQty + 1 > stockAvailable) {
       setError(`Stock insuffisant pour "${product.name}" (disponible: ${stockAvailable})`);
       return;
@@ -81,28 +142,15 @@ export default function Caisse() {
     setError("");
 
     if (inCart) {
-      setCart(
-        cart.map((item) =>
-          item.product.id === product.id
-            ? { ...item, quantity: item.quantity + 1 }
-            : item
-        )
-      );
+      setCart(cart.map((item) => item.product.id === product.id ? { ...item, quantity: item.quantity + 1 } : item));
     } else {
-      setCart([
-        ...cart,
-        { product, quantity: 1, unit_price: Number(product.sale_price) },
-      ]);
+      setCart([...cart, { product, quantity: 1, unit_price: Number(product.sale_price) }]);
     }
   }
 
-  // === Modifier quantité dans le panier ===
   function updateQty(productId, newQty) {
-    const product = products.find((p) => p.id === productId);
     const stockAvailable = stockByProduct[productId] || 0;
-
     if (newQty <= 0) {
-      // Retire l'item du panier
       setCart(cart.filter((item) => item.product.id !== productId));
       return;
     }
@@ -111,28 +159,18 @@ export default function Caisse() {
       return;
     }
     setError("");
-    setCart(
-      cart.map((item) =>
-        item.product.id === productId ? { ...item, quantity: newQty } : item
-      )
-    );
+    setCart(cart.map((item) => item.product.id === productId ? { ...item, quantity: newQty } : item));
   }
 
-  // === Calculs des totaux (fait en direct dans le render) ===
-  const subtotal = cart.reduce(
-    (sum, item) => sum + item.quantity * item.unit_price,
-    0
-  );
+  const subtotal = cart.reduce((sum, item) => sum + item.quantity * item.unit_price, 0);
   const total = subtotal - discountAmount;
 
-  // === Valider la vente : POST /sales + confirm ===
   async function handleValidate() {
-    if (cart.length === 0) return;
+    if (cart.length === 0 || !currentSession) return;
     setError("");
     setLoading(true);
 
     try {
-      // 1. Crée la vente en draft (ne touche pas au stock)
       const draftData = {
         shop_id: activeShopId,
         customer_id: customerId || null,
@@ -150,24 +188,22 @@ export default function Caisse() {
         body: JSON.stringify(draftData),
       });
 
-      // 2. Confirme la vente (vérifie le stock + sort les mouvements)
       await apiFetch(`/sales/${draft.id}/confirm`, { method: "POST" });
-
-      // Re-fetch pour avoir la version complète avec items + product_name
-      // (le retour de /confirm peut avoir des items non chargés après le commit)
       const fullSale = await apiFetch(`/sales/${draft.id}`);
+            // ✅ Si la vente vient d'un devis, on le marque comme converti
+      if (sourceQuoteId) {
+        await apiFetch(`/quotes/${sourceQuoteId}/status`, {
+          method: "PATCH",
+          body: JSON.stringify({ status: "converted" }),
+        });
+        setSourceQuoteId(null); // Reset
+      }
       setCurrentSale(fullSale);
-
-      // 3. Garde la vente en mémoire + ouvre le modal paiement
-      //setCurrentSale(confirmed);
       setShowPayment(true);
-
-      // 4. Vide le panier (la vente est en DB maintenant)
       setCart([]);
       setCustomerId("");
       setDiscountAmount(0);
 
-      // 5. Rafraîchit le stock local pour refléter la sortie
       const newStock = await apiFetch(`/stock?shop_id=${activeShopId}`);
       const stockMap = {};
       newStock.forEach((s) => {
@@ -181,222 +217,237 @@ export default function Caisse() {
     }
   }
 
-  // === Callback après paiement complet ===
   function handlePaymentComplete() {
     setShowPayment(false);
     setShowReceipt(true);
+    // Mettre à jour l'attendu en caisse en arrière-plan
+    apiFetch(`/cash-sessions/current?shop_id=${activeShopId}`).then(setCurrentSession).catch(console.error);
   }
 
-  // === Fermer le ticket + reset pour nouvelle vente ===
   function handleCloseReceipt() {
     setShowReceipt(false);
     setCurrentSale(null);
   }
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-[1fr_400px] gap-4 h-full">
-      {/* === COLONNE GAUCHE : Recherche + Produits === */}
-      <div className="space-y-4">
-        <input
-          type="search"
-          placeholder="🔍 Rechercher un produit par nom ou SKU..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="w-full px-4 py-3 rounded-lg bg-white border border-slate-200 text-sm"
-          autoFocus
-        />
-
-        {error && (
-          <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
-            {error}
+    <div className="flex flex-col gap-4 h-full">
+      {/* BANDEAU CAISSE */}
+      <div className="w-full">
+        {!currentSession ? (
+          <div className="bg-red-50 border border-red-200 text-red-800 p-3 rounded-xl flex justify-between items-center shadow-sm">
+            <div>
+              <p className="font-bold text-sm">⚠️ Caisse fermée</p>
+              <p className="text-xs">Ouvrez la caisse pour encaisser des ventes.</p>
+            </div>
+            <button onClick={() => setShowOpenModal(true)} className="px-4 py-2 bg-red-600 text-white rounded-lg font-medium text-sm hover:bg-red-700 transition">
+              Ouvrir la caisse
+            </button>
           </div>
-        )}
-
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-          {filteredProducts.map((product) => {
-            const stock = stockByProduct[product.id] || 0;
-            const isOutOfStock = stock <= 0;
-            return (
-              <button
-                key={product.id}
-                type="button"
-                onClick={() => addToCart(product)}
-                disabled={isOutOfStock}
-                className={`text-left p-3 rounded-xl border transition ${
-                  isOutOfStock
-                    ? "bg-slate-100 border-slate-200 opacity-50 cursor-not-allowed"
-                    : "bg-white border-slate-200 hover:border-emerald-400 hover:shadow-sm"
-                }`}
-              >
-                <div className="font-semibold text-slate-900 text-sm truncate">
-                  {product.name}
-                </div>
-                <div className="text-xs text-slate-500 mt-1">SKU: {product.sku}</div>
-                <div className="flex items-center justify-between mt-2">
-                  <span className="font-bold text-emerald-700 text-sm">
-                    {Number(product.sale_price).toLocaleString("fr-FR")} XAF
-                  </span>
-                  <span className="text-xs text-slate-600">Stock: {stock}</span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        {filteredProducts.length === 0 && (
-          <div className="text-center py-12 text-slate-500 text-sm">
-            Aucun produit trouvé
+        ) : (
+          <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-3 rounded-xl flex justify-between items-center shadow-sm">
+            <div>
+              <p className="font-bold text-sm">✅ Caisse ouverte</p>
+              <p className="text-xs">
+                Depuis {new Date(currentSession.session.opened_at).toLocaleTimeString("fr-FR")} • 
+                Attendu en tiroir : <strong>{Number(currentSession.expected_in_drawer).toLocaleString("fr-FR")} XAF</strong>
+              </p>
+            </div>
+            <button onClick={() => { setCountedAmount(currentSession.expected_in_drawer.toString()); setShowCloseModal(true); }} className="px-4 py-2 bg-emerald-600 text-white rounded-lg font-medium text-sm hover:bg-emerald-700 transition">
+              Fermer la caisse
+            </button>
           </div>
         )}
       </div>
 
-      {/* === COLONNE DROITE : Panier === */}
-      <aside className="bg-white rounded-xl border border-slate-200 p-4 flex flex-col lg:sticky lg:top-4 lg:h-[calc(100vh-120px)]">
-        <h2 className="font-bold text-slate-900 mb-3">🛒 Panier</h2>
+      {/* GRILLE PRINCIPALE */}
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_400px] gap-4 flex-1">
+        {/* === COLONNE GAUCHE : Recherche + Produits === */}
+        <div className="space-y-4">
+          <input
+            type="search"
+            placeholder="🔍 Rechercher un produit par nom ou SKU..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full px-4 py-3 rounded-lg bg-white border border-slate-200 text-sm"
+            autoFocus
+          />
 
-        {/* Client (optionnel) */}
-        <div className="flex gap-2 mb-3">
-          <select
-            value={customerId}
-            onChange={(e) => setCustomerId(e.target.value)}
-            className="flex-1 px-3 py-2 rounded-lg border border-slate-200 text-sm"
-          >
-            <option value="">Client passage (anonyme)</option>
-            {customers.map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
-            ))}
-          </select>
-          <button
-            type="button"
-            onClick={() => setShowNewClient(true)}
-            className="px-3 py-2 bg-slate-100 border border-slate-200 rounded-lg text-sm font-medium hover:bg-slate-200"
-            title="Créer un client"
-          >
-            +
-          </button>
-        </div>
-        {/* Mini modal de création de client */}
-        {showNewClient && (
-          <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2 mb-3">
-            <input placeholder="Nom du client" value={newClient.name} onChange={e => setNewClient({...newClient, name: e.target.value})} className="w-full px-2 py-1 border rounded text-sm" />
-            <input placeholder="Téléphone (optionnel)" value={newClient.phone} onChange={e => setNewClient({...newClient, phone: e.target.value})} className="w-full px-2 py-1 border rounded text-sm" />
-            <div className="flex gap-2">
-              <button 
-                onClick={async () => {
-                  if(!newClient.name) return;
-                  try {
-                    const created = await apiFetch("/customers", { method: "POST", body: JSON.stringify({ ...newClient, is_active: true }) });
-                    setCustomers([...customers, created]);
-                    setCustomerId(created.id);
-                    setShowNewClient(false);
-                    setNewClient({ name: "", phone: "" });
-                  } catch(err) { alert(err.message); }
-                }} 
-                className="flex-1 bg-emerald-600 text-white rounded py-1 text-xs"
-              >
-                Créer
-              </button>
-              <button onClick={() => setShowNewClient(false)} className="flex-1 bg-slate-200 rounded py-1 text-xs">Annuler</button>
+          {error && (
+            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
+              {error}
             </div>
-          </div>
-        )}
-
-        {/* Items du panier */}
-        <div className="flex-1 overflow-y-auto space-y-2 mb-3">
-          {cart.length === 0 ? (
-            <div className="text-center text-sm text-slate-400 py-8">
-              Panier vide
-            </div>
-          ) : (
-            cart.map((item) => (
-              <div key={item.product.id} className="border-b border-slate-100 pb-2">
-                <div className="font-medium text-sm text-slate-900">
-                  {item.product.name}
-                </div>
-                <div className="flex items-center justify-between mt-1">
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => updateQty(item.product.id, item.quantity - 1)}
-                      className="w-7 h-7 rounded bg-slate-100 text-slate-700 font-bold"
-                    >
-                      −
-                    </button>
-                    <span className="w-8 text-center text-sm font-medium">
-                      {formatQty(item.quantity)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => updateQty(item.product.id, item.quantity + 1)}
-                      className="w-7 h-7 rounded bg-slate-100 text-slate-700 font-bold"
-                    >
-                      +
-                    </button>
-                  </div>
-                  <span className="font-semibold text-sm text-slate-900">
-                    {(item.quantity * item.unit_price).toLocaleString("fr-FR")} XAF
-                  </span>
-                </div>
-              </div>
-            ))
           )}
+
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+            {filteredProducts.map((product) => {
+              const stock = stockByProduct[product.id] || 0;
+              const isOutOfStock = stock <= 0;
+              return (
+                <button
+                  key={product.id}
+                  type="button"
+                  onClick={() => addToCart(product)}
+                  disabled={isOutOfStock}
+                  className={`text-left p-3 rounded-xl border transition ${
+                    isOutOfStock ? "bg-slate-100 border-slate-200 opacity-50 cursor-not-allowed" : "bg-white border-slate-200 hover:border-emerald-400 hover:shadow-sm"
+                  }`}
+                >
+                  <div className="font-semibold text-slate-900 text-sm truncate">{product.name}</div>
+                  <div className="text-xs text-slate-500 mt-1">SKU: {product.sku}</div>
+                  <div className="flex items-center justify-between mt-2">
+                    <span className="font-bold text-emerald-700 text-sm">{Number(product.sale_price).toLocaleString("fr-FR")} XAF</span>
+                    <span className="text-xs text-slate-600">Stock: {stock}</span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        {/* Totaux + validation */}
-        {cart.length > 0 && (
-          <div className="border-t border-slate-200 pt-3 space-y-2">
-            <div className="flex justify-between text-sm">
-              <span className="text-slate-600">Sous-total</span>
-              <span className="font-medium">{subtotal.toLocaleString("fr-FR")} XAF</span>
-            </div>
-            <div className="flex justify-between items-center text-sm">
-              <span className="text-slate-600">Remise</span>
-              <input
-                type="number"
-                min="0"
-                max={subtotal}
-                value={discountAmount}
-                onChange={(e) => setDiscountAmount(Number(e.target.value) || 0)}
-                className="w-24 px-2 py-1 text-right border rounded text-sm"
-              />
-            </div>
-            <div className="flex justify-between text-base font-bold border-t pt-2">
-              <span>TOTAL</span>
-              <span className="text-emerald-700">
-                {total.toLocaleString("fr-FR")} XAF
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={handleValidate}
-              disabled={loading}
-              className="w-full py-3 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700 disabled:opacity-50 mt-2"
-            >
-              {loading ? "Validation..." : "✓ VALIDER LA VENTE"}
-            </button>
-          </div>
-        )}
-      </aside>
+        {/* === COLONNE DROITE : Panier === */}
+        <aside className="bg-white rounded-xl border border-slate-200 p-4 flex flex-col lg:sticky lg:top-4 lg:h-[calc(100vh-160px)]">
+          <h2 className="font-bold text-slate-900 mb-3">🛒 Panier</h2>
 
-      {/* === MODALS === */}
+          <div className="flex gap-2 mb-3">
+            <select value={customerId} onChange={(e) => setCustomerId(e.target.value)} className="flex-1 px-3 py-2 rounded-lg border border-slate-200 text-sm">
+              <option value="">Client passage (anonyme)</option>
+              {customers.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
+            </select>
+            <button type="button" onClick={() => setShowNewClient(true)} className="px-3 py-2 bg-slate-100 border border-slate-200 rounded-lg text-sm font-medium hover:bg-slate-200" title="Créer un client">+</button>
+          </div>
+
+          {showNewClient && (
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2 mb-3">
+              <input placeholder="Nom du client" value={newClient.name} onChange={e => setNewClient({...newClient, name: e.target.value})} className="w-full px-2 py-1 border rounded text-sm" />
+              <input placeholder="Téléphone (optionnel)" value={newClient.phone} onChange={e => setNewClient({...newClient, phone: e.target.value})} className="w-full px-2 py-1 border rounded text-sm" />
+              <div className="flex gap-2">
+                <button onClick={async () => {
+                    if(!newClient.name) return;
+                    try {
+                      const created = await apiFetch("/customers", { method: "POST", body: JSON.stringify({ ...newClient, is_active: true }) });
+                      setCustomers([...customers, created]);
+                      setCustomerId(created.id);
+                      setShowNewClient(false);
+                      setNewClient({ name: "", phone: "" });
+                    } catch(err) { alert(err.message); }
+                  }} className="flex-1 bg-emerald-600 text-white rounded py-1 text-xs">Créer</button>
+                <button onClick={() => setShowNewClient(false)} className="flex-1 bg-slate-200 rounded py-1 text-xs">Annuler</button>
+              </div>
+            </div>
+          )}
+
+          <div className="flex-1 overflow-y-auto space-y-2 mb-3">
+            {cart.length === 0 ? (
+              <div className="text-center text-sm text-slate-400 py-8">Panier vide</div>
+            ) : (
+              cart.map((item) => (
+                <div key={item.product.id} className="border-b border-slate-100 pb-2">
+                  <div className="font-medium text-sm text-slate-900">{item.product.name}</div>
+                  <div className="flex items-center justify-between mt-1">
+                    <div className="flex items-center gap-1">
+                      <button type="button" onClick={() => updateQty(item.product.id, item.quantity - 1)} className="w-7 h-7 rounded bg-slate-100 text-slate-700 font-bold">−</button>
+                      <span className="w-8 text-center text-sm font-medium">{formatQty(item.quantity)}</span>
+                      <button type="button" onClick={() => updateQty(item.product.id, item.quantity + 1)} className="w-7 h-7 rounded bg-slate-100 text-slate-700 font-bold">+</button>
+                    </div>
+                    <span className="font-semibold text-sm text-slate-900">{(item.quantity * item.unit_price).toLocaleString("fr-FR")} XAF</span>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          {cart.length > 0 && (
+            <div className="border-t border-slate-200 pt-3 space-y-2">
+              <div className="flex justify-between text-sm">
+                <span className="text-slate-600">Sous-total</span>
+                <span className="font-medium">{subtotal.toLocaleString("fr-FR")} XAF</span>
+              </div>
+              <div className="flex justify-between items-center text-sm">
+                <span className="text-slate-600">Remise</span>
+                <input type="number" min="0" max={subtotal} value={discountAmount} onChange={(e) => setDiscountAmount(Number(e.target.value) || 0)} className="w-24 px-2 py-1 text-right border rounded text-sm" />
+              </div>
+              <div className="flex justify-between text-base font-bold border-t pt-2">
+                <span>TOTAL</span>
+                <span className="text-emerald-700">{total.toLocaleString("fr-FR")} XAF</span>
+              </div>
+              <button
+                type="button"
+                onClick={handleValidate}
+                disabled={loading || !currentSession}
+                className="w-full py-3 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700 disabled:opacity-50 mt-2"
+              >
+                {loading ? "Validation..." : (!currentSession ? "Caisse fermée" : "✓ VALIDER LA VENTE")}
+              </button>
+            </div>
+          )}
+        </aside>
+      </div>
+
+      {/* MODALS : Paiement et Ticket */}
       {showPayment && currentSale && (
-        <PaymentModal
-          sale={currentSale}
-          onComplete={handlePaymentComplete}
-          onClose={() => setShowPayment(false)}
-        />
+        <PaymentModal sale={currentSale} onComplete={handlePaymentComplete} onClose={() => setShowPayment(false)} />
       )}
       {showReceipt && currentSale && (
-      <ReceiptModal
-        sale={currentSale}
-        products={products}
-        customers={customers}
-        onClose={handleCloseReceipt}
-      />
-)}
+        <ReceiptModal sale={currentSale} products={products} customers={customers} onClose={handleCloseReceipt} />
+      )}
+
+      {/* MODAL OUVERTURE CAISSE */}
+      {showOpenModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-2xl p-6 max-w-sm w-full space-y-4 shadow-xl">
+            <h2 className="text-lg font-bold">Ouvrir la caisse</h2>
+            <p className="text-xs text-slate-600">Saisissez le montant en espèces présent dans le tiroir avant de commencer.</p>
+            <div>
+              <label className="text-xs font-medium text-slate-600">Fond de caisse (XAF)</label>
+              <input type="number" value={initialAmount} onChange={(e) => setInitialAmount(e.target.value)} className="w-full mt-1 px-3 py-2 border rounded text-lg font-bold" />
+            </div>
+            <div className="flex gap-2 pt-2">
+              <button onClick={() => setShowOpenModal(false)} className="flex-1 py-2 bg-slate-100 rounded-lg text-sm font-medium">Annuler</button>
+              <button onClick={handleOpenSession} className="flex-1 py-2 bg-emerald-600 text-white rounded-lg text-sm font-bold">Ouvrir</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL FERMETURE CAISSE */}
+      {showCloseModal && currentSession && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-2xl p-6 max-w-md w-full space-y-4 shadow-xl">
+            <h2 className="text-lg font-bold">Clôture de caisse</h2>
+            
+            <div className="bg-slate-50 p-3 rounded text-sm space-y-1">
+              <div className="flex justify-between"><span>Fond initial :</span> <span>{Number(currentSession.session.initial_amount).toLocaleString("fr-FR")} F</span></div>
+              <div className="flex justify-between text-emerald-600"><span>+ Ventes espèces :</span> <span>{Number(currentSession.cash_sales).toLocaleString("fr-FR")} F</span></div>
+              <div className="flex justify-between text-red-600"><span>- Dépenses espèces :</span> <span>{Number(currentSession.cash_expenses).toLocaleString("fr-FR")} F</span></div>
+              <div className="flex justify-between font-bold border-t pt-1 mt-1 text-base"><span>Attendu en tiroir :</span> <span>{Number(currentSession.expected_in_drawer).toLocaleString("fr-FR")} F</span></div>
+            </div>
+
+            <div>
+              <label className="text-xs font-medium text-slate-600">Montant réellement compté (XAF)</label>
+              <input type="number" value={countedAmount} onChange={(e) => setCountedAmount(e.target.value)} className="w-full mt-1 px-3 py-2 border rounded text-lg font-bold" />
+            </div>
+
+            {countedAmount && (
+              <div className={`p-2 rounded text-center text-sm font-bold ${
+                Number(countedAmount) === Number(currentSession.expected_in_drawer) ? "bg-emerald-100 text-emerald-700" :
+                Number(countedAmount) > Number(currentSession.expected_in_drawer) ? "bg-blue-100 text-blue-700" : "bg-red-100 text-red-700"
+              }`}>
+                Écart : {(Number(countedAmount) - Number(currentSession.expected_in_drawer)).toLocaleString("fr-FR")} XAF
+              </div>
+            )}
+
+            <div className="flex gap-2 pt-2">
+              <button onClick={() => setShowCloseModal(false)} className="flex-1 py-2 bg-slate-100 rounded-lg text-sm font-medium">Annuler</button>
+              <button onClick={handleCloseSession} className="flex-1 py-2 bg-red-600 text-white rounded-lg text-sm font-bold">Confirmer la clôture</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
+
+// ... GARDE LE RESTE DE TON FICHIER ICI (PaymentModal, ReceiptModal, etc.) ...
 
 // ============================================================
 // Composant PaymentModal : gestion du paiement multi-modes

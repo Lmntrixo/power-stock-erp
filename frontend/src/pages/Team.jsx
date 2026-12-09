@@ -54,7 +54,7 @@ export default function Team() {
     if (!confirm(`Désactiver le compte de "${user.name}" ?\n\nIl ne pourra plus se connecter, mais son historique (ventes, mouvements) reste intact.`)) return;
 
     try {
-      await apiFetch(`/users?user_id=${user.id}`, { method: "DELETE" });
+      await apiFetch(`/users/${user.id}`, { method: "DELETE" });
       // Mise à jour optimiste : retire le user de la liste
       setUsers(users.filter((u) => u.id !== user.id));
     } catch (err) {
