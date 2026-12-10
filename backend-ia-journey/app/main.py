@@ -30,11 +30,16 @@ app.mount("/static", StaticFiles(directory="app/static"), name="static")
 # Créer le dossier si absent (en cas de fresh install en Docker)
 os.makedirs("app/static/logos", exist_ok=True)
 
-
+# CORRIGE : origines CORS configurables via CORS_ORIGINS (fallback sur localhost:5173)
+cors_origins = [
+    origin.strip()
+    for origin in os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",")
+    if origin.strip()
+]
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=cors_origins,
     allow_methods=["*"],
     allow_headers=["*"]
 )

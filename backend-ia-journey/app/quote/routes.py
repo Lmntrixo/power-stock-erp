@@ -113,6 +113,7 @@ def convert_quote_to_sale(
         total_amount=quote.total_amount,
         amount_paid=0,
         sold_by=current_user.id,
+        source_quote_number=quote.quote_number, # ✅ AJOUT
     )
     db.add(order)
     db.flush()

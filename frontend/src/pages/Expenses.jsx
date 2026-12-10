@@ -8,6 +8,8 @@ export default function Expenses() {
   const [expenses, setExpenses] = useState([]);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ category: "other", amount: "", note: "" });
+  // CORRIGE : ajout du filtre par catégorie
+  const [selectedCategory, setSelectedCategory] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -40,20 +42,55 @@ export default function Expenses() {
     }
   }
 
+  // CORRIGE : ajout de la suppression d'une dépense (owner uniquement)
+  async function handleDelete(expenseId) {
+    if (!confirm("Supprimer cette dépense ?")) return;
+    try {
+      await apiFetch(`/expenses/${expenseId}`, { method: "DELETE" });
+      setExpenses(expenses.filter((e) => e.id !== expenseId));
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
+  // CORRIGE : vérifie aussi getFullYear() pour ne pas additionner les années précédentes
+  const now = new Date();
   const totalMonth = expenses
-    .filter((e) => new Date(e.spent_at).getMonth() === new Date().getMonth())
+    .filter((e) => {
+      const d = new Date(e.spent_at);
+      return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+    })
     .reduce((sum, e) => sum + Number(e.amount), 0);
+
+  const filteredExpenses = selectedCategory
+    ? expenses.filter((e) => e.category === selectedCategory)
+    : expenses;
 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-lg font-bold">Dépenses</h1>
-        <button
-          onClick={() => setShowForm(true)}
-          className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-medium"
-        >
-          + Nouvelle dépense
-        </button>
+        <div className="flex items-center gap-2">
+          {/* CORRIGE : filtre par catégorie */}
+          <select
+            value={selectedCategory}
+            onChange={(e) => setSelectedCategory(e.target.value)}
+            className="px-3 py-2 border rounded-lg text-sm bg-white"
+          >
+            <option value="">Toutes catégories</option>
+            <option value="rent">Loyer</option>
+            <option value="transport">Transport</option>
+            <option value="salary">Salaire</option>
+            <option value="electricity">Électricité</option>
+            <option value="other">Autre</option>
+          </select>
+          <button
+            onClick={() => setShowForm(true)}
+            className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-medium"
+          >
+            + Nouvelle dépense
+          </button>
+        </div>
       </div>
 
       <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 text-sm text-blue-800">
@@ -118,10 +155,11 @@ export default function Expenses() {
               <th className="text-left px-4 py-2">Catégorie</th>
               <th className="text-left px-4 py-2">Note</th>
               <th className="text-right px-4 py-2">Montant</th>
+              {user?.role === "owner" && <th className="text-right px-4 py-2">Action</th>}
             </tr>
           </thead>
           <tbody>
-            {expenses.map((e) => (
+            {filteredExpenses.map((e) => (
               <tr key={e.id} className="border-t">
                 <td className="px-4 py-2">{new Date(e.spent_at).toLocaleDateString("fr-FR")}</td>
                 <td className="px-4 py-2 capitalize">{e.category}</td>
@@ -129,11 +167,23 @@ export default function Expenses() {
                 <td className="px-4 py-2 text-right font-medium text-red-600">
                   {formatXAF(e.amount)}
                 </td>
+                {/* CORRIGE : bouton supprimer pour owner */}
+                {user?.role === "owner" && (
+                  <td className="px-4 py-2 text-right">
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(e.id)}
+                      className="text-xs text-red-600 hover:underline"
+                    >
+                      🗑️
+                    </button>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
         </table>
-        {expenses.length === 0 && (
+        {filteredExpenses.length === 0 && (
           <div className="text-center py-8 text-sm text-slate-500">Aucune dépense enregistrée.</div>
         )}
       </div>

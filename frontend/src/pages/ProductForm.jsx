@@ -71,11 +71,11 @@ export default function ProductForm() {
           <div><label className="text-xs font-medium text-slate-600">Nom</label><input required name="name" value={form.name} onChange={handleChange} className="w-full px-3 py-2 border rounded-lg text-sm" /></div>
           <div><label className="text-xs font-medium text-slate-600">SKU</label><input required name="sku" value={form.sku} onChange={handleChange} className="w-full px-3 py-2 border rounded-lg text-sm" /></div>
           
-          <div><label className="text-xs font-medium text-slate-600">Prix de Vente (XAF)</label><input required type="number" step="0.01" name="sale_price" value={form.sale_price} onChange={handleChange} className="w-full px-3 py-2 border rounded-lg text-sm" /></div>
-          <div><label className="text-xs font-medium text-slate-600">Prix d'Achat (XAF)</label><input required type="number" step="0.01" name="purchase_price" value={form.purchase_price} onChange={handleChange} className="w-full px-3 py-2 border rounded-lg text-sm" /></div>
+          <div><label className="text-xs font-medium text-slate-600">Prix de Vente (XAF)</label><input required type="number" min="0" step="0.01" name="sale_price" value={form.sale_price} onChange={handleChange} className="w-full px-3 py-2 border rounded-lg text-sm" /></div>
+          <div><label className="text-xs font-medium text-slate-600">Prix d'Achat (XAF)</label><input required type="number" min="0" step="0.01" name="purchase_price" value={form.purchase_price} onChange={handleChange} className="w-full px-3 py-2 border rounded-lg text-sm" /></div>
           
           <div><label className="text-xs font-medium text-slate-600">Unité (pièce, kg, sac)</label><input required name="unit" value={form.unit} onChange={handleChange} className="w-full px-3 py-2 border rounded-lg text-sm" /></div>
-          <div><label className="text-xs font-medium text-slate-600">Seuil d'alerte</label><input required type="number" step="0.001" name="alert_threshold" value={form.alert_threshold} onChange={handleChange} className="w-full px-3 py-2 border rounded-lg text-sm" /></div>
+          <div><label className="text-xs font-medium text-slate-600">Seuil d'alerte</label><input required type="number" min="0" step="0.001" name="alert_threshold" value={form.alert_threshold} onChange={handleChange} className="w-full px-3 py-2 border rounded-lg text-sm" /></div>
           
           <div className="md:col-span-2">
             <label className="text-xs font-medium text-slate-600">Catégorie</label>
@@ -83,6 +83,7 @@ export default function ProductForm() {
               <option value="">Sans catégorie</option>
               {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
+            {/* CORRIGE : suppression de l'input non défini (value={category}) qui provoquait un crash */}
           </div>
         </div>
 

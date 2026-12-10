@@ -350,7 +350,81 @@ class SalesService:
         self.db.commit()
         self.db.refresh(order)
         return payment
+    def return_items(self, order_id: UUID, entreprise_id: UUID, data, current_user: UUID):
+            """Gère le retour partiel d'articles d'une vente."""
+            order = self.get_by_id(order_id, entreprise_id)
+            
+            if order.status in ("draft", "cancelled"):
+                raise HTTPException(400, "Impossible de retourner des articles sur une vente non validée ou annulée.")
 
+            try:
+                total_refund_amount = Decimal("0")
+
+                for return_item in data.items:
+                    # Trouver l'article dans la vente
+                    order_item = next((i for i in order.items if i.product_id == return_item.product_id), None)
+                    if not order_item:
+                        raise HTTPException(400, f"Produit {return_item.product_id} introuvable dans cette vente.")
+                    
+                    # Vérifier la quantité max
+                    max_returnable = Decimal(str(order_item.quantity)) - Decimal(str(order_item.returned_quantity))
+                    if return_item.quantity > max_returnable:
+                        raise HTTPException(400, f"Quantité de retour trop élevée. Maximum : {max_returnable}")
+
+                    # 1. Créer le mouvement de stock (entrée)
+                    self.stock_service.create_movement(
+                        entreprise_id=entreprise_id,
+                        shop_id=order.shop_id,
+                        product_id=return_item.product_id,
+                        movement_type=MovementType.customer_return,
+                        quantity=return_item.quantity,
+                        unit_cost=order_item.unit_cost,
+                        reference_type="sales_return",
+                        reference_id=order.id,
+                        reason=data.reason,
+                        created_by=current_user,
+                        commit=False,
+                    )
+
+                    # 2. Calculer le montant à rembourser
+                    refund_value = return_item.quantity * order_item.unit_price
+                    total_refund_amount += refund_value
+
+                    # Mettre à jour le returned_quantity en mémoire
+                    #order_item.returned_quantity += return_item.quantity
+                    order_item.returned_quantity = float(order_item.returned_quantity or 0) + float(return_item.quantity)
+                    # 3. Mettre à jour les totaux de la vente (Chiffre d'affaires)
+                    order.subtotal -= total_refund_amount
+                    order.total_amount -= total_refund_amount
+                    
+                if order.total_amount < 0:
+                    order.total_amount = Decimal("0")
+
+                # 4. Si le client avait déjà payé, on enregistre le remboursement (paiement négatif)
+                if total_refund_amount > 0 and order.amount_paid > 0:
+                    refund_to_pay = min(total_refund_amount, order.amount_paid)
+                    
+                    # Créer un paiement négatif (sortie de caisse)
+                    refund_payment = Payment(
+                        entreprise_id=entreprise_id,
+                        shop_id=order.shop_id,
+                        order_id=order.id,
+                        method="cash", 
+                        amount=-refund_to_pay, 
+                        status="confirmed",
+                        paid_at=datetime.now(timezone.utc),
+                        received_by=current_user
+                    )
+                    self.db.add(refund_payment)
+                    order.amount_paid -= refund_to_pay
+
+                self.db.commit()
+                self.db.refresh(order)
+                return order
+
+            except Exception:
+                self.db.rollback()
+                raise
     #cancel pour annuler la vente
     def cancel(self, order_id: UUID, entreprise_id: UUID, current_user: UUID, reason: str = "Annulation manuelle"):
         order = self.get_by_id(order_id, entreprise_id) # Utilise get_by_id pour avoir les retours

@@ -7,6 +7,8 @@ from app.users.model import APPUser
 from app.users.schema import RoleEnum
 from app.expenses.models import Expense
 from app.expenses.schemas import ExpenseCreate, ExpenseRead
+# CORRIGE : import du modèle Shop pour vérifier l'isolation multi-tenant du shop_id
+from app.shop.models import Shop
 
 router = APIRouter(prefix="/expenses", tags=["expenses"])
 
@@ -18,6 +20,11 @@ def create_expense(
     current_user: APPUser = Depends(require_roles(RoleEnum.owner, RoleEnum.manager)),
     db: Session = Depends(get_db),
 ):
+    # CORRIGE : vérifie que data.shop_id appartient bien à l'entreprise connectée
+    shop = db.query(Shop).filter(Shop.id == data.shop_id, Shop.entreprise_id == entreprise_id).first()
+    if not shop:
+        raise HTTPException(404, "Boutique introuvable")
+
     expense = Expense(
         entreprise_id=entreprise_id,
         shop_id=data.shop_id,
@@ -36,18 +43,21 @@ def create_expense(
 @router.get("", response_model=list[ExpenseRead])
 def list_expenses(
     shop_id: UUID,
+    # CORRIGE : ajout du filtre optionnel par catégorie
+    category: str | None = Query(None),
     entreprise_id: UUID = Depends(get_current_entreprise),
     current_user: APPUser = Depends(require_roles(RoleEnum.owner, RoleEnum.manager)),
     db: Session = Depends(get_db),
 ):
-    return (
+    query = (
         db.query(Expense)
         .filter(Expense.entreprise_id == entreprise_id)
         .filter(Expense.shop_id == shop_id)
         .filter(Expense.deleted_at.is_(None))
-        .order_by(Expense.spent_at.desc())
-        .all()
     )
+    if category:
+        query = query.filter(Expense.category == category)
+    return query.order_by(Expense.spent_at.desc()).all()
 
 
 @router.delete("/{expense_id}", status_code=204)

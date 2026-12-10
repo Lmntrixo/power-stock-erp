@@ -22,7 +22,11 @@ export default function Catalogue() {
 
   const canManage = user?.role === "owner" || user?.role === "manager";
   const loading = Boolean(activeShopId) && fetchedShopId !== activeShopId;
-  const activeError = error?.shopId === activeShopId ? error.message : "";
+  // CORRIGE : affiche aussi les erreurs globales de loadBase (shopId === null)
+  const activeError =
+    error && (error.shopId === null || error.shopId === activeShopId)
+      ? error.message
+      : "";
 
  /* // Recharge produits + catégories + stock dès que l'utilisateur change de boutique
   useEffect(() => {
@@ -317,8 +321,8 @@ export default function Catalogue() {
 </div>
             </div>
           ))}
-          {/* Bouton "Charger plus" si on est à la limite */}
-              {filteredProducts.length >= limit && (
+          {/* CORRIGE : teste products.length >= limit pour ne pas cacher le bouton quand un filtre est actif */}
+              {products.length >= limit && (
                 <button
                   type="button"
                   onClick={() => setLimit((l) => l + 50)}
@@ -367,21 +371,26 @@ export default function Catalogue() {
     className="block w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100"
   />
   <button
-  onClick={() => {
-    // On ouvre l'URL de l'API directement dans un nouvel onglet, le navigateur va télécharger le fichier
-    const token = localStorage.getItem("access_token");
-    // ⚠️ Comme c'est un téléchargement, on ne peut pas passer le token dans le header.
-    // Le plus simple est de faire un fetch pour récupérer le fichier.
-    apiFetch(`/export?shop_id=${activeShopId}`)
-      .then(csvText => {
-        const blob = new Blob([csvText], { type: "text/csv;charset=utf-8;" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `stock_${activeShopId.slice(0,8)}.csv`;
-        a.click();
-      })
-      .catch(err => alert(err.message));
+  onClick={async () => {
+    // CORRIGE : fetch direct avec res.text() car apiFetch attend du JSON par défaut
+    try {
+      const token = localStorage.getItem("access_token");
+      const baseUrl = import.meta.env.VITE_API_URL || "http://localhost:8000";
+      const res = await fetch(`${baseUrl}/export?shop_id=${activeShopId}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) throw new Error("Erreur lors de l'export CSV");
+      const csvText = await res.text();
+      const blob = new Blob([csvText], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `stock_${activeShopId.slice(0,8)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      alert(err.message);
+    }
   }}
   className="px-4 py-2 rounded-lg bg-slate-800 text-white text-sm font-medium"
 >

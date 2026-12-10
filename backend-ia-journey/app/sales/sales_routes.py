@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import UUID
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
@@ -11,6 +12,8 @@ from app.sales.schema import (
     PaymentCreate,
     PaymentRead,
     SaleProfitRead,
+    SaleCancelRequest,
+    SaleReturnRequest
 )
 from app.users.model import APPUser
 from app.users.schema import RoleEnum
@@ -48,6 +51,9 @@ def list_sales(
     shop_id: UUID | None = Query(None, description="Filtre par boutique"),
     customer_id: UUID | None = Query(None, description="Filtre par client"),
     status: str | None = Query(None, description="Filtre par statut"),
+    # CORRIGE : ajout des filtres from_date et to_date utilisés par Sales.jsx
+    from_date: datetime | None = Query(None, description="Date de début"),
+    to_date: datetime | None = Query(None, description="Date de fin"),
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
     entreprise_id: UUID = Depends(get_current_entreprise),
@@ -55,7 +61,7 @@ def list_sales(
     db: Session = Depends(get_db),
 ):
     """Liste les ventes, triees par date de creation decroissante."""
-    return SalesService(db).list_all(
+    items = SalesService(db).list_all(
         entreprise_id,
         shop_id=shop_id,
         customer_id=customer_id,
@@ -63,6 +69,14 @@ def list_sales(
         skip=skip,
         limit=limit,
     )
+    # CORRIGE : filtrage par date (from_date / to_date) sans modifier SalesService.list_all
+    if from_date:
+        from_naive = from_date.replace(tzinfo=None)
+        items = [s for s in items if s.created_at and s.created_at.replace(tzinfo=None) >= from_naive]
+    if to_date:
+        to_naive = to_date.replace(tzinfo=None)
+        items = [s for s in items if s.created_at and s.created_at.replace(tzinfo=None) <= to_naive]
+    return items
 
 
 # =========================================================================
@@ -146,11 +160,26 @@ def add_payment(
 
 
 # =========================================================================
+# RETURN - Retour partiel de marchandise
+# =========================================================================
+@router.post("/{order_id}/return", response_model=SalesOrderRead, status_code=200)
+def return_sale_items(
+    order_id: UUID,
+    data: SaleReturnRequest,
+    entreprise_id: UUID = Depends(get_current_entreprise),
+    current_user: APPUser = Depends(require_roles(RoleEnum.owner, RoleEnum.manager)),
+    db: Session = Depends(get_db),
+):
+    """Enregistre un retour partiel d'articles et met à jour le stock et les finances."""
+    return SalesService(db).return_items(order_id, entreprise_id, data, current_user.id)
+
+# =========================================================================
 # CANCEL - Annuler une vente
 # =========================================================================
 @router.post("/{order_id}/cancel", response_model=SalesOrderRead, status_code=200)
 def cancel_sale(
     order_id: UUID,
+    data:SaleCancelRequest = None, #Ajout pour recuperer le motif
     entreprise_id: UUID = Depends(get_current_entreprise),
     # Annulation : owner + manager seulement. Le cashier ne peut PAS annuler
     # (il doit appeler son responsable pour une annulation).
@@ -165,7 +194,8 @@ def cancel_sale(
     
     ANALOGIE : un responsable valide l'annulation. Le cashier seul ne peut pas.
     """
-    return SalesService(db).cancel(order_id, entreprise_id, current_user.id)
+    reason = data.reason if data else "Annulation manuelle"
+    return SalesService(db).cancel(order_id, entreprise_id, current_user.id,reason)
 
 
 # =========================================================================

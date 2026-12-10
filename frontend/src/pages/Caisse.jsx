@@ -687,6 +687,9 @@ function ReceiptModal({ sale, products = [], customers = [], onClose }) {
           <div className="text-right">
             <p className="text-xs text-slate-400 uppercase font-bold">Détails</p>
             <p className="font-mono font-semibold text-slate-800">#{sale.order_number}</p>
+            {sale.source_quote_number && (
+  <p className="text-xs text-slate-500">Issu du devis : {sale.source_quote_number}</p>
+)}
             <p className="text-xs text-slate-500">{new Date(sale.confirmed_at).toLocaleDateString("fr-FR")}</p>
           </div>
         </div>

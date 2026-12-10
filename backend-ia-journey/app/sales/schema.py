@@ -138,3 +138,15 @@ class PublicInvoiceRead(SalesOrderRead):
     customer_name: Optional[str] = None
     customer_niu: Optional[str] = None
     sold_by_name: Optional[str] = None
+
+# --- SCHÉMAS POUR LES RETOURS ET ANNULATIONS ---
+class SaleReturnItem(BaseModel):
+    product_id: UUID
+    quantity: Decimal = Field(..., gt=0)
+
+class SaleReturnRequest(BaseModel):
+    items: list[SaleReturnItem]
+    reason: str
+
+class SaleCancelRequest(BaseModel):
+    reason: str = "Annulation manuelle"

@@ -2,12 +2,16 @@ import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { apiFetch } from "../api/client";
 
+
 export default function SaleDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [sale, setSale] = useState(null);
   const [customers, setCustomers] = useState([]);
   const [error, setError] = useState("");
+
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
+const [paymentAmount, setPaymentAmount] = useState("");
   
   // Modal states
   const [showCancelModal, setShowCancelModal] = useState(false);
@@ -53,29 +57,30 @@ export default function SaleDetail() {
     }
   }
 
-  async function submitReturn() {
+    async function submitReturn() {
     if (!returnReason.trim()) return alert("Le motif est obligatoire");
     if (returnQty <= 0) return alert("Quantité invalide");
     
     setIsSubmitting(true);
     try {
-      await apiFetch("/stock-movements", {
+      // ✅ APPEL DE LA NOUVELLE ROUTE MÉTIER
+      await apiFetch(`/sales/${id}/return`, {
         method: "POST",
         body: JSON.stringify({
-          shop_id: sale.shop_id,
-          product_id: returnItem.product_id,
-          movement_type: "customer_return",
-          quantity: Number(returnQty),
-          reference_type: "sales_order",
-          reference_id: sale.id,
-          reason: returnReason
+          reason: returnReason,
+          items: [
+            {
+              product_id: returnItem.product_id,
+              quantity: Number(returnQty)
+            }
+          ]
         })
       });
-      alert("Retour enregistré ! Le stock a été mis à jour.");
+      alert("Retour enregistré ! Le stock et les finances ont été mis à jour.");
       setReturnItem(null);
       setReturnQty(1);
       setReturnReason("");
-      loadData(); // On recharge les données pour mettre à jour les compteurs
+      loadData(); 
     } catch (err) {
       alert(err.message);
     } finally {
@@ -174,6 +179,19 @@ export default function SaleDetail() {
             </button>
           </div>
         )}
+        {sale.status !== "cancelled" && sale.amount_paid < sale.total_amount && (
+          <div className="pt-4 border-t border-slate-200">
+            <button
+              onClick={() => {
+                setPaymentAmount(Number(sale.total_amount) - Number(sale.amount_paid));
+                setShowPaymentModal(true);
+              }}
+              className="w-full py-3 rounded-lg bg-emerald-600 text-white text-sm font-bold hover:bg-emerald-700 transition"
+            >
+              💰 Encaisser le reste à payer ({(Number(sale.total_amount) - Number(sale.amount_paid)).toLocaleString("fr-FR")} XAF)
+            </button>
+          </div>
+        )}
       </div>
 
       {/* --- MODAL : Annulation complète --- */}
@@ -250,7 +268,44 @@ export default function SaleDetail() {
           </div>
         </div>
       )}
-
+            {/* MODAL ENCAISSEMENT TARDIF */}
+      {showPaymentModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl p-6 max-w-sm w-full space-y-4 shadow-xl">
+            <h2 className="font-bold text-lg text-emerald-600">Encaisser un règlement</h2>
+            <div className="bg-slate-50 p-3 rounded text-sm">
+              Reste à payer : <strong>{(Number(sale.total_amount) - Number(sale.amount_paid)).toLocaleString("fr-FR")} XAF</strong>
+            </div>
+            <div>
+              <label className="text-xs font-medium text-slate-600">Montant reçu (XAF)</label>
+              <input 
+                type="number" 
+                value={paymentAmount} 
+                onChange={(e) => setPaymentAmount(e.target.value)} 
+                className="w-full mt-1 px-3 py-2 border rounded-lg text-sm font-bold" 
+              />
+            </div>
+            <div className="flex gap-2 pt-2">
+              <button onClick={() => setShowPaymentModal(false)} className="flex-1 py-2 bg-slate-100 rounded-lg text-sm font-medium">Annuler</button>
+              <button 
+                onClick={async () => {
+                  try {
+                    await apiFetch(`/sales/${id}/payments`, {
+                      method: "POST",
+                      body: JSON.stringify({ method: "cash", amount: Number(paymentAmount) })
+                    });
+                    setShowPaymentModal(false);
+                    loadData(); // Recharge les données de la vente
+                  } catch (err) { alert(err.message); }
+                }} 
+                className="flex-1 py-2 bg-emerald-600 text-white rounded-lg text-sm font-bold"
+              >
+                Valider le paiement
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

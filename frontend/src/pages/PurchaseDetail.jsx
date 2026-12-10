@@ -35,7 +35,8 @@ export default function PurchaseDetail() {
       const [purc, supp, prods] = await Promise.all([
         apiFetch(`/purchases/${id}`),
         apiFetch("/suppliers"),
-        apiFetch("/products"),
+        // CORRIGE : limit=500 pour éviter que les produits > 100 s'affichent en UUID tronqué
+        apiFetch("/products?limit=500"),
       ]);
       setPurchase(purc);
       setSuppliers(supp);

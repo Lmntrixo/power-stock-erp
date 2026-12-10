@@ -8,7 +8,7 @@ from app.core.database.connection import settings
 
 def create_access_token(user_id:UUID,entreprise_id:UUID,role:str,expires_minutes:int|None=None):
     """cree un jwt signe contenant user_id,entreprise_id et role"""
-    expire = datetime.now(timezone.utc) + timedelta(minutes=expires_minutes or settings.ACCESS_TOKEN_EXPIRE_MINUTE)
+    expire = datetime.now(timezone.utc) + timedelta(minutes=expires_minutes or settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     # Si role est un Enum (ex: RoleEnum.owner), on extrait sa valeur texte ("owner")
     role_value = role.value if hasattr(role, "value") else str(role)
     payload={

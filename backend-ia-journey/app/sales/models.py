@@ -51,7 +51,8 @@ class SalesOrder(BaseModelMixin, TenantMixin, Base):
     tax_amount = Column(Numeric(12, 2), nullable=False, default=0)       # TVA (optionnel)
     total_amount = Column(Numeric(12, 2), nullable=False, default=0)     # subtotal - discount + tax
     amount_paid = Column(Numeric(12, 2), nullable=False, default=0)      # SUM des payments confirmed
-    
+    # Référence du devis d'origine (si la vente vient d'une proforma)
+    source_quote_number = Column(String(50), nullable=True)
     sold_by = Column(
         UUID(as_uuid=True),
         ForeignKey("app_users.id", ondelete="SET NULL"),

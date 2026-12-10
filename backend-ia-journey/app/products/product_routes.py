@@ -103,6 +103,8 @@ async def import_products_csv(
             service.create(data, entreprise_id)
             created_count += 1
         except Exception as e:
+            # CORRIGE : rollback de la session pour éviter que les lignes suivantes échouent
+            db.rollback()
             # On ignore les lignes en erreur (ex: SKU déjà existant)
             print(f"Erreur sur la ligne {row}: {e}")
             continue

@@ -20,6 +20,10 @@ class ProductService:
         if data.category_id is not None:
             if self.category_repo.get_by_id(data.category_id, entreprise_id) is None:
                 raise HTTPException(404, "Catégorie introuvable")
+        if not data.sku or not data.sku.strip():
+        # Génère un SKU basé sur le nom (3 lettres) + 4 chiffres aléatoires
+            prefix = data.name[:3].upper().replace(" ", "")
+            data.sku = f"{prefix}-{uuid.uuid4().hex[:4].upper()}"
         return self.repo.create(data, entreprise_id)
 
     def list_all(self, entreprise_id: UUID, q: str | None = None, skip: int = 0, limit: int = 100):

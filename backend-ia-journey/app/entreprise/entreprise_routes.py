@@ -44,8 +44,12 @@ def entreprise_create(data:EntrepriseCreate,db:Session=Depends(get_db)):
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT,detail=str(exc)) from exc
 
+# CORRIGE : ajout de require_roles(RoleEnum.owner) pour éviter l'accès public à la liste des entreprises
 @router.get("",response_model=list[EntrepriseResponse],status_code=200)
-def list_of_entreprise(db:Session=Depends(get_db)):
+def list_of_entreprise(
+    db:Session=Depends(get_db),
+    current_user: APPUser = Depends(require_roles(RoleEnum.owner)),
+):
     
     try:
         liste = EntrepriseService(db).list_all_entreprise()
@@ -53,15 +57,21 @@ def list_of_entreprise(db:Session=Depends(get_db)):
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail=str(exc)) from exc
 
-@router.patch("/me",response_model=EntrepriseUpdate,status_code=201)
+# CORRIGE : response_model=EntrepriseResponse (au lieu de EntrepriseUpdate) et status_code=200
+@router.patch("/me",response_model=EntrepriseResponse,status_code=200)
 def update_entreprise_route(data:EntrepriseUpdate,db:Session=Depends(get_db),curent_user:APPUser = Depends(require_roles(RoleEnum.owner)), entreprise_id:uuid=Depends(get_current_entreprise)):
     try:
         return EntrepriseService(db).updating_entreprise(data,entreprise_id)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail=str(exc)) from exc
 
+# CORRIGE : restriction au rôle owner uniquement
 @router.delete("",response_model=EntrepriseResponse,status_code=200)
-def deleting_entreprise(db:Session=Depends(get_db),entreprise_id:uuid=Depends(get_current_entreprise)):
+def deleting_entreprise(
+    db:Session=Depends(get_db),
+    current_user: APPUser = Depends(require_roles(RoleEnum.owner)),
+    entreprise_id:uuid=Depends(get_current_entreprise),
+):
     try:
         return EntrepriseService(db).delete_an_enreprise(entreprise_id)
     except ValueError as exc:
@@ -101,13 +111,4 @@ async def upload_logo(
     db.refresh(entreprise)
     return entreprise
 
-from fastapi import UploadFile, File
-from pathlib import Path
-
-UPLOAD_DIR = Path("app/static/logos")
-UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-
-
-
-
-    
+# CORRIGE : suppression des imports et UPLOAD_DIR dupliqués en bas de fichier

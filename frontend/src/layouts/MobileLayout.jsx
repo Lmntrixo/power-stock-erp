@@ -55,10 +55,8 @@ export default function MobileLayout() {
 
   // Récupère le nombre de produits en alerte à chaque changement de shop
   useEffect(() => {
-    if (!activeShopId) {
-      setAlertCount(0);
-      return;
-    }
+    // CORRIGE : évite setAlertCount(0) synchrone dans useEffect (dérivé via displayedAlertCount)
+    if (!activeShopId) return;
     let cancelled = false;
     async function loadAlerts() {
       try {
@@ -73,6 +71,8 @@ export default function MobileLayout() {
     loadAlerts();
     return () => { cancelled = true; };
   }, [activeShopId]);
+
+  const displayedAlertCount = activeShopId ? alertCount : 0;
 
   // Filtre les liens Desktop selon le rôle de l'utilisateur
   const visibleDesktopNav = DESKTOP_NAV.filter(
@@ -104,7 +104,8 @@ export default function MobileLayout() {
                 value={activeShopId}
                 onChange={(e) => setActiveShopId(e.target.value)}
                 aria-label="Boutique active"
-                className="w-full max-w-200px text-sm font-semibold text-slate-900 bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1.5 truncate focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                // CORRIGE : classe Tailwind v4 valide max-w-[200px]
+                className="w-full max-w-[200px] text-sm font-semibold text-slate-900 bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1.5 truncate focus:outline-none focus:ring-2 focus:ring-emerald-500"
               >
                 {shops.map((shop) => (
                   <option key={shop.id} value={shop.id}>
@@ -156,8 +157,8 @@ export default function MobileLayout() {
             Quitter
           </button>
 
-          {/* Bouton hamburger mobile (owner + manager uniquement) */}
-          {(user?.role === "owner" || user?.role === "manager") && (
+          {/* CORRIGE : menu hamburger accessible à tous les rôles (y compris cashier pour Clients/Ventes/Déconnexion) */}
+          {user && (
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
@@ -189,9 +190,9 @@ export default function MobileLayout() {
             >
                             <span>{item.icon}</span>
               <span className="flex-1">{item.label}</span>
-              {item.to === "/catalogue" && alertCount > 0 && (
+              {item.to === "/catalogue" && displayedAlertCount > 0 && (
                 <span className="ml-auto bg-red-100 text-red-700 text-xs font-semibold px-1.5 py-0.5 rounded-full">
-                  {alertCount}
+                  {displayedAlertCount}
                 </span>
               )}
             </NavLink>
@@ -224,7 +225,7 @@ export default function MobileLayout() {
           </NavLink>
         ))}
       </nav>
-              {/* === Drawer mobile (owner / manager) === */}
+              {/* === Drawer mobile === */}
       {mobileMenuOpen && (
         <div className="md:hidden fixed inset-0 z-50 flex">
           {/* Overlay sombre */}
@@ -269,9 +270,9 @@ export default function MobileLayout() {
                 >
                   <span>{item.icon}</span>
                   <span className="flex-1">{item.label}</span>
-                  {item.to === "/catalogue" && alertCount > 0 && (
+                  {item.to === "/catalogue" && displayedAlertCount > 0 && (
                     <span className="bg-red-100 text-red-700 text-xs font-semibold px-1.5 py-0.5 rounded-full">
-                      {alertCount}
+                      {displayedAlertCount}
                     </span>
                   )}
                 </NavLink>
