@@ -1,16 +1,20 @@
-from uuid import UUID
-from fastapi import APIRouter, Depends, Query,HTTPException
+from datetime import datetime, timezone
+from decimal import Decimal
+from uuid import UUID, uuid4
+from fastapi import APIRouter, Depends, Query, HTTPException, UploadFile, File
+from sqlalchemy import func
 from sqlalchemy.orm import Session
+import csv
+import io
 
 from app.core.database.dependancies import get_db, get_current_entreprise, require_roles
 from app.products.product_service import ProductService
 from app.products.schema import ProductCreate, ProductUpdate, ProductResponse
+from app.categories.models import Category
+from app.stock_movements.models import StockMovement
+from app.shop.models import Shop
 from app.users.model import APPUser
 from app.users.schema import RoleEnum
-
-from fastapi import UploadFile, File
-import csv
-import io
 
 
 router = APIRouter(prefix="/products", tags=["products"])
@@ -68,45 +72,101 @@ def delete_product(
     ProductService(db).delete(product_id, entreprise_id)
     return None
 
+
 @router.post("/import/csv", status_code=201)
 async def import_products_csv(
     file: UploadFile = File(...),
+    shop_id: UUID | None = Query(None, description="Boutique pour initialiser le stock de départ"),
     entreprise_id: UUID = Depends(get_current_entreprise),
     current_user: APPUser = Depends(require_roles(RoleEnum.owner, RoleEnum.manager)),
     db: Session = Depends(get_db),
 ):
-    """Importe des produits depuis un fichier CSV."""
-    if not file.filename.endswith(".csv"):
+    """Importe des produits depuis un fichier CSV (avec catégorie et stock initial optionnels)."""
+    if not file.filename.lower().endswith(".csv"):
         raise HTTPException(400, "Le fichier doit être au format CSV")
-        
+
+    if shop_id:
+        shop = db.query(Shop).filter(Shop.id == shop_id, Shop.entreprise_id == entreprise_id).first()
+        if not shop:
+            raise HTTPException(404, "Boutique introuvable")
+
     content = await file.read()
-    # On décode en utf-8-sig pour gérer les accents d'Excel
     csv_text = content.decode("utf-8-sig")
-    reader = csv.DictReader(io.StringIO(csv_text))
-    
+
+    # Détecte ',' ou ';' (fréquent sur Excel en français)
+    try:
+        dialect = csv.Sniffer().sniff(csv_text[:2048], delimiters=",;")
+    except csv.Error:
+        dialect = csv.excel
+
+    reader = csv.DictReader(io.StringIO(csv_text), dialect=dialect)
+
     created_count = 0
+    errors = []
     service = ProductService(db)
-    
-    for row in reader:
+
+    for line_num, raw_row in enumerate(reader, start=2):
+        row = {k.strip(): (v.strip() if isinstance(v, str) else v) for k, v in raw_row.items() if k}
+        if not row.get("name"):
+            continue
+
         try:
-            # On adapte les noms de colonnes du CSV à notre schéma
+            # 1. Catégorie (get-or-create)
+            category_id = None
+            cat_name = row.get("category")
+            if cat_name:
+                category = (
+                    db.query(Category)
+                    .filter(Category.entreprise_id == entreprise_id, func.lower(Category.name) == cat_name.lower())
+                    .first()
+                )
+                if not category:
+                    category = Category(entreprise_id=entreprise_id, name=cat_name)
+                    db.add(category)
+                    db.flush()
+                category_id = category.id
+
+            # 2. Création du produit (SKU auto-généré si absent)
+            sku = row.get("sku") or f"PRD-{uuid4().hex[:8].upper()}"
             data = ProductCreate(
                 name=row["name"],
-                sku=row["sku"],
-                unit=row.get("unit", "pièce"),
+                sku=sku,
+                unit=row.get("unit") or "pièce",
                 sale_price=float(row["sale_price"]),
-                purchase_price=float(row.get("purchase_price", 0)),
-                alert_threshold=float(row.get("alert_threshold", 0)),
-                description=row.get("description"),
-                is_active=True
+                purchase_price=float(row.get("purchase_price") or 0),
+                alert_threshold=float(row.get("alert_threshold") or 0),
+                description=row.get("description") or None,
+                category_id=category_id,
+                is_active=True,
             )
-            service.create(data, entreprise_id)
+            product = service.create(data, entreprise_id)
+
+            # 3. Stock initial de la boutique si shop_id + initial_stock > 0
+            initial_stock_val = float(row.get("initial_stock") or 0)
+            if shop_id and initial_stock_val > 0:
+                db.add(
+                    StockMovement(
+                        entreprise_id=entreprise_id,
+                        shop_id=shop_id,
+                        product_id=product.id,
+                        movement_type="adjustment",
+                        quantity=Decimal(str(initial_stock_val)),
+                        reason="Stock initial onboarding",
+                        occurred_at=datetime.now(timezone.utc),
+                        created_by=current_user.id,
+                    )
+                )
+                db.commit()
+
             created_count += 1
         except Exception as e:
-            # CORRIGE : rollback de la session pour éviter que les lignes suivantes échouent
             db.rollback()
-            # On ignore les lignes en erreur (ex: SKU déjà existant)
-            print(f"Erreur sur la ligne {row}: {e}")
+            if len(errors) < 10:
+                errors.append(f"Ligne {line_num} ({row.get('name', '?')}): {e}")
             continue
-            
-    return {"message": f"{created_count} produits importés avec succès"}
+
+    return {
+        "message": f"{created_count} produits importés avec succès",
+        "created_count": created_count,
+        "errors": errors,
+    }

@@ -357,10 +357,9 @@ export default function Catalogue() {
       formData.append("file", file);
       
       try {
-        const res = await apiFetch("/products/import/csv", {
+        const res = await apiFetch(`/products/import/csv?shop_id=${activeShopId}`, {
           method: "POST",
           body: formData,
-          // Ne pas mettre de Content-Type manuel, le navigateur le fera pour FormData
         });
         alert(res.message);
         window.location.reload(); // Recharge pour voir les nouveaux produits

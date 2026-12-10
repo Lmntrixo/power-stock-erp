@@ -55,6 +55,8 @@ COPY migrations/ ./migrations/
 COPY alembic.ini .
 COPY scripts/ ./scripts/
 
+# AJOUT : garantit que le dossier existe avec les droits appuser pour le volume Docker
+RUN mkdir -p app/static/logos
 #Utiliser non-root (securite: si l'app est compromis, l'attaquant n'a pas les droits root)
 RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app
 USER appuser
