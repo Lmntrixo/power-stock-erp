@@ -744,7 +744,7 @@ function ReceiptModal({ sale, products = [], customers = [], onClose }) {
   Facture Normalisée
           </p>
           
-          <p className="mt-1 font-semibold">Merci de votre visite !</p>
+          <p className="mt-1 font-semibold">Merci de votre visite !!</p>
         </div>
 
         {/* Actions (cachées à l'impression) */}
