@@ -4,19 +4,24 @@ import { apiFetch } from "../api/client";
 
 const API_BASE = (import.meta.env.VITE_API_URL || "http://localhost:8000").replace("/api", "");
 
+function buildFormFromEnterprise(enterprise) {
+  return {
+    name: enterprise?.name || "",
+    address: enterprise?.address || "",
+    email: enterprise?.email || "",
+    phone_number: enterprise?.phone_number || "",
+    business_type: enterprise?.business_type || "",
+    currency: enterprise?.currency || "XAF",
+    niu: enterprise?.niu || "",
+    legal_mention: enterprise?.legal_mention || "",
+  };
+}
+
 export default function EnterpriseSettings() {
   const { user, enterprise, reloadSession } = useAuth();
 
-  const [form, setForm] = useState({
-    name: "",
-    address: "",
-    email: "",
-    phone_number: "",
-    business_type: "",
-    currency: "XAF",
-    niu: "",
-    legal_mention: "",
-  });
+  const [form, setForm] = useState(buildFormFromEnterprise(null));
+  const [isEditing, setIsEditing] = useState(false);
   const [logoPreview, setLogoPreview] = useState(null);
   const [logoFile, setLogoFile] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -24,19 +29,9 @@ export default function EnterpriseSettings() {
   const [success, setSuccess] = useState("");
   const [error, setError] = useState("");
 
-  // Remplit le formulaire avec les données actuelles
   useEffect(() => {
     if (enterprise) {
-      setForm({
-        name: enterprise.name || "",
-        address: enterprise.address || "",
-        email: enterprise.email || "",
-        phone_number: enterprise.phone_number || "",
-        business_type: enterprise.business_type || "",
-        currency: enterprise.currency || "XAF",
-        niu: enterprise.niu || "",
-        legal_mention: enterprise.legal_mention || "",
-      });
+      setForm(buildFormFromEnterprise(enterprise));
       if (enterprise.logo_url) {
         setLogoPreview(`${API_BASE}${enterprise.logo_url}`);
       }
@@ -47,7 +42,12 @@ export default function EnterpriseSettings() {
     setForm({ ...form, [e.target.name]: e.target.value });
   }
 
-  // Aperçu local avant upload
+  function handleCancelEdit() {
+    setForm(buildFormFromEnterprise(enterprise));
+    setIsEditing(false);
+    setError("");
+  }
+
   function handleLogoSelect(e) {
     const file = e.target.files[0];
     if (!file) return;
@@ -71,7 +71,7 @@ export default function EnterpriseSettings() {
 
       await apiFetch("/entreprises/me/logo", {
         method: "POST",
-        body: formData,   // apiFetch gère déjà le Content-Type pour FormData
+        body: formData,
       });
 
       await reloadSession();
@@ -91,11 +91,21 @@ export default function EnterpriseSettings() {
     setError("");
     setSuccess("");
     try {
+      const payload = {
+        ...form,
+        email: form.email.trim() || null,
+        phone_number: form.phone_number.trim() || null,
+        address: form.address.trim() || null,
+        niu: form.niu.trim() || null,
+        legal_mention: form.legal_mention.trim() || null,
+      };
+
       await apiFetch("/entreprises/me", {
         method: "PATCH",
-        body: JSON.stringify(form),
+        body: JSON.stringify(payload),
       });
       await reloadSession();
+      setIsEditing(false);
       setSuccess("Paramètres enregistrés !");
       setTimeout(() => setSuccess(""), 3000);
     } catch (err) {
@@ -112,6 +122,10 @@ export default function EnterpriseSettings() {
       </div>
     );
   }
+
+  const inputClass = `w-full mt-1 px-3 py-2 border rounded-lg text-sm transition-colors ${
+    isEditing ? "bg-white text-slate-900" : "bg-slate-50 text-slate-600 cursor-not-allowed"
+  }`;
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
@@ -165,7 +179,18 @@ export default function EnterpriseSettings() {
 
       {/* SECTION INFOS */}
       <div className="bg-white rounded-xl border p-6 space-y-4">
-        <h2 className="font-semibold text-sm text-slate-700">Informations de l'entreprise</h2>
+        <div className="flex items-center justify-between">
+          <h2 className="font-semibold text-sm text-slate-700">Informations de l'entreprise</h2>
+          {!isEditing && (
+            <button
+              type="button"
+              onClick={() => setIsEditing(true)}
+              className="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-sm font-medium"
+            >
+              ✏️ Modifier
+            </button>
+          )}
+        </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -174,18 +199,20 @@ export default function EnterpriseSettings() {
               <input
                 name="name"
                 required
+                disabled={!isEditing}
                 value={form.name}
                 onChange={handleChange}
-                className="w-full mt-1 px-3 py-2 border rounded-lg text-sm"
+                className={inputClass}
               />
             </div>
             <div>
               <label className="text-xs font-medium text-slate-600">Type d'activité</label>
               <select
                 name="business_type"
+                disabled={!isEditing}
                 value={form.business_type}
                 onChange={handleChange}
-                className="w-full mt-1 px-3 py-2 border rounded-lg text-sm"
+                className={inputClass}
               >
                 <option value="shop">Boutique / Commerce</option>
                 <option value="hardware">Quincaillerie</option>
@@ -197,9 +224,10 @@ export default function EnterpriseSettings() {
               <label className="text-xs font-medium text-slate-600">Téléphone</label>
               <input
                 name="phone_number"
+                disabled={!isEditing}
                 value={form.phone_number}
                 onChange={handleChange}
-                className="w-full mt-1 px-3 py-2 border rounded-lg text-sm"
+                className={inputClass}
               />
             </div>
             <div>
@@ -207,37 +235,41 @@ export default function EnterpriseSettings() {
               <input
                 name="email"
                 type="email"
+                disabled={!isEditing}
                 value={form.email}
                 onChange={handleChange}
-                className="w-full mt-1 px-3 py-2 border rounded-lg text-sm"
+                className={inputClass}
               />
             </div>
             <div className="md:col-span-2">
               <label className="text-xs font-medium text-slate-600">Adresse</label>
               <input
                 name="address"
+                disabled={!isEditing}
                 value={form.address}
                 onChange={handleChange}
-                className="w-full mt-1 px-3 py-2 border rounded-lg text-sm"
+                className={inputClass}
               />
             </div>
             <div>
               <label className="text-xs font-medium text-slate-600">Devise</label>
               <input
                 name="currency"
+                disabled={!isEditing}
                 value={form.currency}
                 onChange={handleChange}
-                className="w-full mt-1 px-3 py-2 border rounded-lg text-sm"
+                className={inputClass}
               />
             </div>
             <div>
               <label className="text-xs font-medium text-slate-600">NIU (Numéro d'Identifiant Unique)</label>
               <input
                 name="niu"
+                disabled={!isEditing}
                 value={form.niu}
                 onChange={handleChange}
                 placeholder="Ex: M1234567890123"
-                className="w-full mt-1 px-3 py-2 border rounded-lg text-sm"
+                className={inputClass}
               />
             </div>
             <div className="md:col-span-2">
@@ -246,23 +278,34 @@ export default function EnterpriseSettings() {
               </label>
               <input
                 name="legal_mention"
+                disabled={!isEditing}
                 value={form.legal_mention}
                 onChange={handleChange}
                 placeholder="Ex: Pharmacie autorisée N°XXXX — RC/DLA/2024/B/1234"
-                className="w-full mt-1 px-3 py-2 border rounded-lg text-sm"
+                className={inputClass}
               />
             </div>
           </div>
 
-          <div className="flex justify-end pt-3 border-t">
-            <button
-              type="submit"
-              disabled={loading}
-              className="px-6 py-2 bg-emerald-600 text-white rounded-lg text-sm font-medium hover:bg-emerald-700 disabled:opacity-50"
-            >
-              {loading ? "Enregistrement..." : "💾 Enregistrer"}
-            </button>
-          </div>
+          {isEditing && (
+            <div className="flex justify-end gap-2 pt-3 border-t">
+              <button
+                type="button"
+                onClick={handleCancelEdit}
+                disabled={loading}
+                className="px-4 py-2 bg-slate-100 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-200 disabled:opacity-50"
+              >
+                Annuler
+              </button>
+              <button
+                type="submit"
+                disabled={loading}
+                className="px-6 py-2 bg-emerald-600 text-white rounded-lg text-sm font-medium hover:bg-emerald-700 disabled:opacity-50"
+              >
+                {loading ? "Enregistrement..." : "💾 Enregistrer"}
+              </button>
+            </div>
+          )}
         </form>
       </div>
     </div>

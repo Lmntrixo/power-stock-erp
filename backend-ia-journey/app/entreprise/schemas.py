@@ -1,7 +1,8 @@
-from pydantic import BaseModel, Field,ConfigDict
+from pydantic import BaseModel, Field,ConfigDict, field_validator
 from typing import Optional
 from uuid import UUID as uuid
 from typing import Optional
+
 
 class EntrepriseCreate(BaseModel):
     #id: Optional[uuid] = None
@@ -12,6 +13,13 @@ class EntrepriseCreate(BaseModel):
     business_type: str = Field(..., max_length=100)
     currency: str = Field(..., max_length=10)
     is_active: bool = Field(default=True)
+
+    @field_validator("email", "phone_number", "niu", "legal_mention", "address", mode="before")
+    @classmethod
+    def empty_str_to_none(cls, v):
+        if isinstance(v, str) and not v.strip():
+            return None
+        return v
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -26,6 +34,13 @@ class EntrepriseUpdate(BaseModel):
     legal_mention: Optional[str] = None
     logo_url: Optional[str] = None        # ✅ AJOUTÉ
     is_active: bool = Field(default=True)
+
+    @field_validator("email", "phone_number", "niu", "legal_mention", "address", mode="before")
+    @classmethod
+    def empty_str_to_none(cls, v):
+        if isinstance(v, str) and not v.strip():
+            return None
+        return v
 
 class EntrepriseResponse(BaseModel):
     id: uuid
