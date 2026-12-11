@@ -21,7 +21,7 @@ services:
       timeout: 5s
       retries: 5
     networks:
-      - stock_network
+      - backend_net
 
   # ---------- API FastAPI ----------
   api:
@@ -29,17 +29,23 @@ services:
     container_name: stock_api_prod
     restart: unless-stopped
     ports:
-      - "127.0.0.1:8000:8000"  # <-- AJOUTE CETTE LIGNE (rend l'API accessible à Caddy)
+      - "127.0.0.1:8000:8000"
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${DB_PASSWORD}@db:5432/${POSTGRES_DB}
       SECRET_KEY: ${SECRET_KEY}
       ALGORITHM: ${ALGORITHM:-HS256}
       ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-60}
+      CORS_ORIGINS: ${CORS_ORIGINS:-https://63.179.5.229.sslip.io}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      ENVIRONMENT: production
+    volumes:
+      - logos_data_prod:/app/app/static/logos
     depends_on:
       db:
         condition: service_healthy
     networks:
-      - stock_network
+      - backend_net
+      - frontend_net
     command: >
       sh -c "
         alembic upgrade head &&
@@ -56,11 +62,14 @@ services:
     depends_on:
       - api
     networks:
-      - stock_network
+      - frontend_net
 
 volumes:
   postgres_data_prod:
+  logos_data_prod:
 
 networks:
-  stock_network:
+  backend_net:
+    internal: true
+  frontend_net:
     driver: bridge
