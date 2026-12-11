@@ -20,6 +20,8 @@ COPY . .
 # Le workflow GitHub Actions passera cette valeur
 ARG VITE_API_URL
 ENV VITE_API_URL=$VITE_API_URL
+ARG VITE_SENTRY_DSN
+ENV VITE_SENTRY_DSN=$VITE_SENTRY_DSN
 
 # Build de production
 RUN npm run build

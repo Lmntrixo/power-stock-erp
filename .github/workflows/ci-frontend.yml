@@ -39,6 +39,7 @@ jobs:
           # Injection de l'IP du serveur AWS au moment du build
           build-args: |
             VITE_API_URL=https://${{ secrets.SERVER_IP }}.sslip.io/api
+            VITE_SENTRY_DSN=${{ secrets.VITE_SENTRY_DSN }}
           push: ${{ github.event_name == 'push' }}
           tags: |
             ghcr.io/lmntrixo/power-stock-erp/frontend:latest

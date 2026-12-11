@@ -25,6 +25,19 @@ from app.cash.cash_routes import router as cash_router
 from app.quote.routes import router as quote_router
 import os
 
+#Config SENTRY
+import os
+import sentry_sdk
+
+SENTRY_DSN = os.getenv("SENTRY_DSN")
+if SENTRY_DSN:
+    sentry_sdk.init(
+        dsn=SENTRY_DSN,
+        environment=os.getenv("ENVIRONMENT", "production"),
+        traces_sample_rate=0.1,
+        send_default_pii=False,
+    )
+
 app = FastAPI(title="backend Engineering project")
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 # Créer le dossier si absent (en cas de fresh install en Docker)

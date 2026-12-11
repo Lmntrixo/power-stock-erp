@@ -35,9 +35,20 @@ jobs:
     # C'est CE bloc qui active l'approbation manuelle
     environment:
       name: staging
-      url: http://63.179.5.229
+      url: https://63.179.5.229.sslip.io
 
     steps:
+      - name: 0. Récupérer le repo pour synchroniser docker-compose.prod.yml
+        uses: actions/checkout@v4
+
+      - name: 0b. Copier docker-compose.prod.yml sur AWS
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.SERVER_IP }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          source: "docker-compose.prod.yml"
+          target: "~/power-stock-erp/"
       - name: 1. Déploiement via SSH sur AWS
         uses: appleboy/ssh-action@v1.0.3
         with:
