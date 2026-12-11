@@ -14,7 +14,7 @@ class EntrepriseCreate(BaseModel):
     currency: str = Field(..., max_length=10)
     is_active: bool = Field(default=True)
 
-    @field_validator("email", "phone_number", "niu", "legal_mention", "address", mode="before")
+    @field_validator("email", "phone_number", "niu", "legal_mention", "address", mode="before",check_fields=False)
     @classmethod
     def empty_str_to_none(cls, v):
         if isinstance(v, str) and not v.strip():
@@ -35,7 +35,7 @@ class EntrepriseUpdate(BaseModel):
     logo_url: Optional[str] = None        # ✅ AJOUTÉ
     is_active: bool = Field(default=True)
 
-    @field_validator("email", "phone_number", "niu", "legal_mention", "address", mode="before")
+    @field_validator("email", "phone_number", "niu", "legal_mention", "address", mode="before",check_fields=False)
     @classmethod
     def empty_str_to_none(cls, v):
         if isinstance(v, str) and not v.strip():
