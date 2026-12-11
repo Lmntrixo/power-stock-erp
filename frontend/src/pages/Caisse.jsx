@@ -642,113 +642,113 @@ function ReceiptModal({ sale, products = [], customers = [], onClose }) {
   };
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 print:static print:bg-transparent print:p-0">
       {/* La classe print-area est utilisée par le CSS d'impression */}
-      <div className="print-area bg-white rounded-2xl p-8 max-w-2xl w-full space-y-6 shadow-2xl">
+      <div className="print-area bg-white rounded-2xl p-6 sm:p-8 max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl print:max-h-none print:shadow-none print:p-0">
         
-        {/* En-tête Entreprise */}
-        <div className="text-center border-b-2 border-slate-200 pb-4">
-  {/* Logo si présent */}
-  {enterprise?.logo_url && (
-    <img 
-      src={`${import.meta.env.VITE_API_URL?.replace("/api", "")}${enterprise.logo_url}`}
-      alt="Logo"
-      className="h-16 mx-auto mb-2 object-contain"
-    />
-  )}
-  
-  <h1 className="text-2xl font-black uppercase text-slate-900">
-    {enterprise?.name || "MON ENTREPRISE"}
-  </h1>
-  <p className="text-sm font-semibold text-slate-700">
-    🏪 {activeShop?.name} - {activeShop?.ville}
-  </p>
-  <p className="text-xs text-slate-500">
-    📞 {activeShop?.phone_number || enterprise?.phone_number || ""}
-    {enterprise?.email && ` | ✉️ ${enterprise.email}`}
-  </p>
-  {enterprise?.niu && (
-    <p className="text-xs text-slate-500">NIU : {enterprise.niu}</p>
-  )}
-  {enterprise?.legal_mention && (
-    <p className="text-xs text-slate-500 italic">{enterprise.legal_mention}</p>
-  )}
-</div>
-
-        {/* Infos Document */}
-        <div className="flex justify-between text-sm">
-          <div>
-            <p className="text-xs text-slate-400 uppercase font-bold">Facturé à</p>
-            <p className="font-semibold text-slate-800">{getCustomerName()}</p>
-            {getCustomer()?.niu && (
-  <p className="text-xs text-slate-500">NIU : {getCustomer().niu}</p>
-)}
+        {/* Zone scrollable de la facture */}
+        <div className="overflow-y-auto flex-1 space-y-6 pr-1 print:overflow-visible">
+          {/* En-tête Entreprise */}
+          <div className="text-center border-b-2 border-slate-200 pb-4">
+            {enterprise?.logo_url && (
+              <img 
+                src={`${import.meta.env.VITE_API_URL?.replace("/api", "")}${enterprise.logo_url}`}
+                alt="Logo"
+                className="h-16 mx-auto mb-2 object-contain"
+              />
+            )}
+            <h1 className="text-2xl font-black uppercase text-slate-900">
+              {enterprise?.name || "MON ENTREPRISE"}
+            </h1>
+            <p className="text-sm font-semibold text-slate-700">
+              🏪 {activeShop?.name} - {activeShop?.ville}
+            </p>
+            <p className="text-xs text-slate-500">
+              📞 {activeShop?.phone_number || enterprise?.phone_number || ""}
+              {enterprise?.email && ` | ✉️ ${enterprise.email}`}
+            </p>
+            {enterprise?.niu && (
+              <p className="text-xs text-slate-500">NIU : {enterprise.niu}</p>
+            )}
+            {enterprise?.legal_mention && (
+              <p className="text-xs text-slate-500 italic">{enterprise.legal_mention}</p>
+            )}
           </div>
-          <div className="text-right">
-            <p className="text-xs text-slate-400 uppercase font-bold">Détails</p>
-            <p className="font-mono font-semibold text-slate-800">#{sale.order_number}</p>
-            {sale.source_quote_number && (
-  <p className="text-xs text-slate-500">Issu du devis : {sale.source_quote_number}</p>
-)}
-            <p className="text-xs text-slate-500">{new Date(sale.confirmed_at).toLocaleDateString("fr-FR")}</p>
-          </div>
-        </div>
 
-        {/* Tableau des articles */}
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-slate-300 text-left text-xs text-slate-500 uppercase">
-              <th className="py-2 font-semibold">Désignation</th>
-              <th className="py-2 text-center font-semibold">Qté</th>
-              <th className="py-2 text-right font-semibold">P.U.</th>
-              <th className="py-2 text-right font-semibold">Total</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {sale.items?.map((item) => (
-              <tr key={item.id}>
-                <td className="py-2 text-slate-800">{getProductName(item.product_id)}</td>
-                <td className="py-2 text-center text-slate-600">{Number(item.quantity)}</td>
-                <td className="py-2 text-right text-slate-600">{Number(item.unit_price).toLocaleString("fr-FR")}</td>
-                <td className="py-2 text-right font-medium text-slate-900">{Number(item.line_total).toLocaleString("fr-FR")}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-
-        {/* Totaux */}
-        <div className="border-t border-slate-300 pt-3 flex flex-col items-end space-y-1">
-          <div className="flex justify-between w-48 text-sm text-slate-600">
-            <span>Sous-total</span>
-            <span>{Number(sale.subtotal).toLocaleString("fr-FR")} F</span>
-          </div>
-          {Number(sale.discount_amount) > 0 && (
-            <div className="flex justify-between w-48 text-sm text-slate-600">
-              <span>Remise</span>
-              <span>-{Number(sale.discount_amount).toLocaleString("fr-FR")} F</span>
+          {/* Infos Document */}
+          <div className="flex justify-between text-sm">
+            <div>
+              <p className="text-xs text-slate-400 uppercase font-bold">Facturé à</p>
+              <p className="font-semibold text-slate-800">{getCustomerName()}</p>
+              {getCustomer()?.niu && (
+                <p className="text-xs text-slate-500">NIU : {getCustomer().niu}</p>
+              )}
             </div>
-          )}
-          <div className="flex justify-between w-48 text-lg font-black text-slate-900 pt-2 border-t border-slate-200 mt-2">
-            <span>TOTAL</span>
-            <span>{Number(sale.total_amount).toLocaleString("fr-FR")} XAF</span>
+            <div className="text-right">
+              <p className="text-xs text-slate-400 uppercase font-bold">Détails</p>
+              <p className="font-mono font-semibold text-slate-800">#{sale.order_number}</p>
+              {sale.source_quote_number && (
+                <p className="text-xs text-slate-500">Issu du devis : {sale.source_quote_number}</p>
+              )}
+              <p className="text-xs text-slate-500">{new Date(sale.confirmed_at).toLocaleDateString("fr-FR")}</p>
+            </div>
           </div>
-          <div className="flex justify-between w-48 text-sm font-medium text-emerald-600">
-            <span>Payé</span>
-            <span>{Number(sale.amount_paid).toLocaleString("fr-FR")} XAF</span>
+
+          {/* Tableau des articles */}
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-slate-300 text-left text-xs text-slate-500 uppercase">
+                <th className="py-2 font-semibold">Désignation</th>
+                <th className="py-2 text-center font-semibold">Qté</th>
+                <th className="py-2 text-right font-semibold">P.U.</th>
+                <th className="py-2 text-right font-semibold">Total</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {sale.items?.map((item) => (
+                <tr key={item.id}>
+                  <td className="py-2 text-slate-800">{getProductName(item.product_id)}</td>
+                  <td className="py-2 text-center text-slate-600">{Number(item.quantity)}</td>
+                  <td className="py-2 text-right text-slate-600">{Number(item.unit_price).toLocaleString("fr-FR")}</td>
+                  <td className="py-2 text-right font-medium text-slate-900">{Number(item.line_total).toLocaleString("fr-FR")}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          {/* Totaux */}
+          <div className="border-t border-slate-300 pt-3 flex flex-col items-end space-y-1">
+            <div className="flex justify-between w-48 text-sm text-slate-600">
+              <span>Sous-total</span>
+              <span>{Number(sale.subtotal).toLocaleString("fr-FR")} F</span>
+            </div>
+            {Number(sale.discount_amount) > 0 && (
+              <div className="flex justify-between w-48 text-sm text-slate-600">
+                <span>Remise</span>
+                <span>-{Number(sale.discount_amount).toLocaleString("fr-FR")} F</span>
+              </div>
+            )}
+            <div className="flex justify-between w-48 text-lg font-black text-slate-900 pt-2 border-t border-slate-200 mt-2">
+              <span>TOTAL</span>
+              <span>{Number(sale.total_amount).toLocaleString("fr-FR")} XAF</span>
+            </div>
+            <div className="flex justify-between w-48 text-sm font-medium text-emerald-600">
+              <span>Payé</span>
+              <span>{Number(sale.amount_paid).toLocaleString("fr-FR")} XAF</span>
+            </div>
+          </div>
+
+          <div className="text-center text-xs text-slate-400 pt-4 border-t border-slate-100">
+            <p>Vendeur : {user?.name} ({user?.role})</p>
+            <p className="text-center text-xs font-bold text-slate-700 uppercase tracking-wide">
+              Facture Normalisée
+            </p>
+            <p className="mt-1 font-semibold">Merci de votre visite !</p>
           </div>
         </div>
 
-        <div className="text-center text-xs text-slate-400 pt-4 border-t border-slate-100">
-          <p>Vendeur : {user?.name} ({user?.role})</p>
-          <p className="text-center text-xs font-bold text-slate-700 uppercase tracking-wide">
-  Facture Normalisée
-          </p>
-          
-          <p className="mt-1 font-semibold">Merci de votre visite !!</p>
-        </div>
-
-        {/* Actions (cachées à l'impression) */}
-                 <div className="flex flex-col gap-2 pt-4 no-print">
+        {/* Actions toujours visibles en bas (cachées à l'impression) */}
+        <div className="flex flex-col gap-2 pt-4 mt-4 border-t border-slate-200 shrink-0 no-print">
           <div className="flex gap-2">
             <button
               onClick={sendWhatsAppInvoice}
@@ -778,6 +778,7 @@ function ReceiptModal({ sale, products = [], customers = [], onClose }) {
             </button>
           </div>
         </div>
+
       </div>
     </div>
   );
