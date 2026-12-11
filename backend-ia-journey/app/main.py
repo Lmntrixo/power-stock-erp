@@ -35,7 +35,7 @@ if SENTRY_DSN:
         dsn=SENTRY_DSN,
         environment=os.getenv("ENVIRONMENT", "production"),
         traces_sample_rate=0.1,
-        send_default_pii=False,
+        
     )
 
 app = FastAPI(title="backend Engineering project")
