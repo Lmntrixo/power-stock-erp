@@ -51,7 +51,7 @@ class EntrepriseResponse(BaseModel):
     business_type: str
     currency: str
     is_active: bool
- # ✅ AJOUTÉS
+ # AJOUTÉS
     niu: Optional[str] = None
     legal_mention: Optional[str] = None
     logo_url: Optional[str] = None
