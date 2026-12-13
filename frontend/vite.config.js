@@ -11,10 +11,10 @@ export default defineConfig({
       registerType: "autoUpdate",
       includeAssets: ["apple-touch-icon.png"],
       manifest: {
-        name: "PowerStock ERP",
+        name: "PowerStock",
         short_name: "PowerStock",
         description: "Gestion de stock et caisse multi-boutiques",
-        theme_color: "#1b4332",
+        theme_color: "#00875A",
         background_color: "#ffffff",
         display: "standalone",
         start_url: "/",
@@ -33,6 +33,12 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // Nettoie automatiquement les anciens caches après chaque déploiement
+        cleanupOutdatedCaches: true,
+        // Active immédiatement le nouveau Service Worker sans attendre la fermeture des onglets
+        skipWaiting: true,
+        clientsClaim: true,
+        // Ne jamais intercepter les appels API ni les fichiers statiques backend
         navigateFallbackDenylist: [/^\/api\//, /^\/static\//],
       },
     }),
