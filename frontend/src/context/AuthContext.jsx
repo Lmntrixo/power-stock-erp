@@ -4,7 +4,7 @@ import { AuthContext } from "./useAuth";
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
-  const [enterprise, setEnterprise] = useState(null); // <-- NOUVEAU
+  const [enterprise, setEnterprise] = useState(null);
   const [shops, setShops] = useState([]);
   const [activeShopId, setActiveShopIdState] = useState(
     () => localStorage.getItem("active_shop_id") || ""
@@ -12,11 +12,12 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(
     () => Boolean(localStorage.getItem("access_token"))
   );
+  // Message affiché si le compte est en attente de validation ou suspendu (HTTP 403)
+  const [accountBlockedMessage, setAccountBlockedMessage] = useState(null);
 
   async function fetchSessionData() {
     const me = await apiFetch("/users/me");
-    // On récupère l'entreprise en parallèle (ou juste après)
-    const ent = await apiFetch("/entreprises/me"); 
+    const ent = await apiFetch("/entreprises/me");
     const userShops =
       me.role === "owner"
         ? await apiFetch("/shops")
@@ -25,8 +26,9 @@ export function AuthProvider({ children }) {
   }
 
   function applySession(me, ent, userShops) {
+    setAccountBlockedMessage(null); // Réinitialise le blocage si l'entreprise vient d'être activée
     setUser(me);
-    setEnterprise(ent); // <-- On stocke l'entreprise
+    setEnterprise(ent);
     setShops(userShops);
 
     if (userShops.length > 0) {
@@ -48,6 +50,20 @@ export function AuthProvider({ children }) {
     setEnterprise(null);
     setShops([]);
     setActiveShopIdState("");
+    setAccountBlockedMessage(null);
+  }
+
+  // Gère proprement un 403 sans déconnecter l'utilisateur en boucle
+  function handleSessionError(err) {
+    if (err?.status === 403) {
+      setUser(null);
+      setEnterprise(null);
+      setAccountBlockedMessage(
+        err.message || "Votre compte est en cours de validation, nous vous contacterons."
+      );
+    } else {
+      clearSession();
+    }
   }
 
   async function reloadSession() {
@@ -58,11 +74,12 @@ export function AuthProvider({ children }) {
       return;
     }
 
+    setLoading(true);
     try {
       const { me, ent, userShops } = await fetchSessionData();
       applySession(me, ent, userShops);
-    } catch {
-      clearSession();
+    } catch (err) {
+      handleSessionError(err);
     } finally {
       setLoading(false);
     }
@@ -78,8 +95,8 @@ export function AuthProvider({ children }) {
       try {
         const { me, ent, userShops } = await fetchSessionData();
         if (!cancelled) applySession(me, ent, userShops);
-      } catch {
-        if (!cancelled) clearSession();
+      } catch (err) {
+        if (!cancelled) handleSessionError(err);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -103,7 +120,6 @@ export function AuthProvider({ children }) {
       body: JSON.stringify({ phone, password }),
     });
     localStorage.setItem("access_token", data.access_token);
-    setLoading(true);
     await reloadSession();
   }
 
@@ -120,13 +136,14 @@ export function AuthProvider({ children }) {
 
   const value = {
     user,
-    enterprise, // <-- On l'expose au reste de l'app
+    enterprise,
     shops,
     activeShop,
     activeShopId,
     setActiveShopId,
     loading,
     isAuthenticated: Boolean(user),
+    accountBlockedMessage, // Exposé pour afficher l'écran d'attente dans App.jsx
     login,
     logout,
     reloadSession,

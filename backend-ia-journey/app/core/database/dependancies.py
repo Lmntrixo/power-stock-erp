@@ -7,6 +7,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 from app.core.database.connection import SessionLocal
 from app.core.security import decode_token
+from app.entreprise.models import Entreprise, StatutEntreprise
 from app.users.model import APPUser
 from app.users.schema import RoleEnum
 from app.users.user_repository import AppUserRepository
@@ -52,12 +53,35 @@ def _parse_uuid_claim(payload: dict, claim: str) -> UUID:
         ) from exc
 
 
+def _check_entreprise_active(db: Session, entreprise_id: UUID) -> None:
+    """Bloque l'acces (403) si l'entreprise est en attente de validation ou suspendue."""
+    entreprise = db.query(Entreprise).filter(Entreprise.id == entreprise_id).first()
+    if entreprise is None or not entreprise.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Entreprise introuvable ou desactivee.",
+        )
+    if entreprise.statut == StatutEntreprise.en_attente:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Votre compte est en cours de validation, nous vous contacterons.",
+        )
+    if entreprise.statut == StatutEntreprise.suspendu:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Votre compte a ete suspendu. Veuillez contacter l'administrateur.",
+        )
+
+
 def get_current_entreprise(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
 ) -> UUID:
-    """Lit l'entreprise_id depuis le JWT dans le header Authorization: Bearer <token>."""
+    """Lit l'entreprise_id depuis le JWT et verifie que l'entreprise est active."""
     payload = _get_token_payload(credentials)
-    return _parse_uuid_claim(payload, "entreprise_id")
+    entreprise_id = _parse_uuid_claim(payload, "entreprise_id")
+    _check_entreprise_active(db, entreprise_id)
+    return entreprise_id
 
 
 def get_current_user(
@@ -76,6 +100,9 @@ def get_current_user(
             detail="Utilisateur introuvable ou inactif",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+    # Verification du statut de l'entreprise (403 si en_attente ou suspendu)
+    _check_entreprise_active(db, entreprise_id)
     return user
 
 

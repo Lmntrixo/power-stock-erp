@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { FolderOpen, Upload, Pencil, Save } from "lucide-react";
 import { useAuth } from "../context/useAuth";
 import { apiFetch } from "../api/client";
 
@@ -32,9 +33,7 @@ export default function EnterpriseSettings() {
   useEffect(() => {
     if (enterprise) {
       setForm(buildFormFromEnterprise(enterprise));
-      if (enterprise.logo_url) {
-        setLogoPreview(`${API_BASE}${enterprise.logo_url}`);
-      }
+      setLogoPreview(enterprise.logo_url ? `${API_BASE}${enterprise.logo_url}` : null);
     }
   }, [enterprise]);
 
@@ -117,41 +116,61 @@ export default function EnterpriseSettings() {
 
   if (user?.role !== "owner") {
     return (
-      <div className="p-6 bg-amber-50 text-amber-800 rounded-xl">
+      <div className="p-6 bg-amber-50 border border-amber-200 text-[#8A4B08] rounded-xl text-sm">
         Seul le propriétaire peut modifier les paramètres de l'entreprise.
       </div>
     );
   }
 
-  const inputClass = `w-full mt-1 px-3 py-2 border rounded-lg text-sm transition-colors ${
-    isEditing ? "bg-white text-slate-900" : "bg-slate-50 text-slate-600 cursor-not-allowed"
+  const inputClass = `w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-sm transition-colors ${
+    isEditing
+      ? "bg-white text-[#11201B] focus:outline-none focus:ring-2 focus:ring-[#00875A]"
+      : "bg-slate-50 text-slate-600 cursor-not-allowed"
   }`;
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-lg font-bold">Paramètres de l'entreprise</h1>
+        <h1 className="font-display text-lg font-bold text-[#11201B]">
+          Paramètres de l'entreprise
+        </h1>
       </div>
 
-      {error && <div className="p-3 bg-red-50 text-red-700 rounded-lg text-sm">{error}</div>}
-      {success && <div className="p-3 bg-emerald-50 text-emerald-700 rounded-lg text-sm">{success}</div>}
+      {error && (
+        <div className="p-3 bg-red-50 border border-red-200 text-[#B42318] rounded-xl text-sm">
+          {error}
+        </div>
+      )}
+      {success && (
+        <div className="p-3 bg-emerald-50 border border-emerald-200 text-[#00875A] rounded-xl text-sm">
+          {success}
+        </div>
+      )}
 
       {/* SECTION LOGO */}
-      <div className="bg-white rounded-xl border p-6 space-y-4">
-        <h2 className="font-semibold text-sm text-slate-700">Logo de l'entreprise</h2>
+      <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+        <h2 className="font-display font-semibold text-sm text-[#11201B]">
+          Logo de l'entreprise
+        </h2>
 
         <div className="flex items-center gap-4">
-          <div className="w-24 h-24 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center overflow-hidden">
+          <div className="w-24 h-24 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
             {logoPreview ? (
-              <img src={logoPreview} alt="Logo" className="w-full h-full object-contain" />
+              <img
+                src={logoPreview}
+                alt="Logo"
+                onError={() => setLogoPreview(null)} // Évite l'icône d'image cassée si le fichier manque
+                className="w-full h-full object-contain"
+              />
             ) : (
               <span className="text-xs text-slate-400">Aucun logo</span>
             )}
           </div>
 
           <div className="flex-1 space-y-2">
-            <label className="inline-block px-4 py-2 bg-slate-100 rounded-lg text-sm font-medium cursor-pointer hover:bg-slate-200">
-              📁 Choisir un fichier
+            <label className="inline-flex items-center gap-2 px-4 py-2 bg-slate-100 rounded-lg text-sm font-medium text-[#11201B] cursor-pointer hover:bg-slate-200 transition">
+              <FolderOpen className="w-4 h-4" strokeWidth={1.75} />
+              Choisir un fichier
               <input
                 type="file"
                 accept="image/png,image/jpeg,image/svg+xml,image/webp"
@@ -168,9 +187,10 @@ export default function EnterpriseSettings() {
                 type="button"
                 onClick={uploadLogo}
                 disabled={uploading}
-                className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-medium disabled:opacity-50"
+                className="inline-flex items-center gap-2 px-4 py-2 bg-[#00875A] hover:bg-[#047857] text-white rounded-lg text-sm font-medium disabled:opacity-50 transition"
               >
-                {uploading ? "Upload..." : "📤 Envoyer le logo"}
+                <Upload className="w-4 h-4" strokeWidth={1.75} />
+                {uploading ? "Envoi..." : "Enregistrer le logo"}
               </button>
             )}
           </div>
@@ -178,16 +198,19 @@ export default function EnterpriseSettings() {
       </div>
 
       {/* SECTION INFOS */}
-      <div className="bg-white rounded-xl border p-6 space-y-4">
+      <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
         <div className="flex items-center justify-between">
-          <h2 className="font-semibold text-sm text-slate-700">Informations de l'entreprise</h2>
+          <h2 className="font-display font-semibold text-sm text-[#11201B]">
+            Informations de l'entreprise
+          </h2>
           {!isEditing && (
             <button
               type="button"
               onClick={() => setIsEditing(true)}
-              className="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-sm font-medium"
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-[#11201B] rounded-lg text-sm font-medium transition"
             >
-              ✏️ Modifier
+              <Pencil className="w-3.5 h-3.5" strokeWidth={1.75} />
+              Modifier
             </button>
           )}
         </div>
@@ -262,7 +285,9 @@ export default function EnterpriseSettings() {
               />
             </div>
             <div>
-              <label className="text-xs font-medium text-slate-600">NIU (Numéro d'Identifiant Unique)</label>
+              <label className="text-xs font-medium text-slate-600">
+                NIU (Numéro d'Identifiant Unique)
+              </label>
               <input
                 name="niu"
                 disabled={!isEditing}
@@ -300,9 +325,10 @@ export default function EnterpriseSettings() {
               <button
                 type="submit"
                 disabled={loading}
-                className="px-6 py-2 bg-emerald-600 text-white rounded-lg text-sm font-medium hover:bg-emerald-700 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-6 py-2 bg-[#00875A] hover:bg-[#047857] text-white rounded-lg text-sm font-medium disabled:opacity-50"
               >
-                {loading ? "Enregistrement..." : "💾 Enregistrer"}
+                <Save className="w-4 h-4" strokeWidth={1.75} />
+                {loading ? "Enregistrement..." : "Enregistrer"}
               </button>
             </div>
           )}

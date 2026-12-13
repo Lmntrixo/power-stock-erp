@@ -1,14 +1,23 @@
 import { useEffect, useState } from "react";
+import { Plus, Trash2 } from "lucide-react";
 import { useAuth } from "../context/useAuth";
 import { apiFetch } from "../api/client";
 import { formatXAF } from "../utils/format";
+
+// Libellés français des catégories de dépenses
+const CATEGORY_LABELS = {
+  rent: "Loyer",
+  transport: "Transport",
+  salary: "Salaire",
+  electricity: "Électricité",
+  other: "Autre",
+};
 
 export default function Expenses() {
   const { user, activeShopId } = useAuth();
   const [expenses, setExpenses] = useState([]);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ category: "other", amount: "", note: "" });
-  // CORRIGE : ajout du filtre par catégorie
   const [selectedCategory, setSelectedCategory] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -42,7 +51,6 @@ export default function Expenses() {
     }
   }
 
-  // CORRIGE : ajout de la suppression d'une dépense (owner uniquement)
   async function handleDelete(expenseId) {
     if (!confirm("Supprimer cette dépense ?")) return;
     try {
@@ -53,7 +61,6 @@ export default function Expenses() {
     }
   }
 
-  // CORRIGE : vérifie aussi getFullYear() pour ne pas additionner les années précédentes
   const now = new Date();
   const totalMonth = expenses
     .filter((e) => {
@@ -68,52 +75,59 @@ export default function Expenses() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-lg font-bold">Dépenses</h1>
-        <div className="flex items-center gap-2">
-          {/* CORRIGE : filtre par catégorie */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-display text-lg font-bold text-[#11201B]">Dépenses</h1>
+        <div className="flex flex-wrap items-center gap-2">
           <select
             value={selectedCategory}
             onChange={(e) => setSelectedCategory(e.target.value)}
-            className="px-3 py-2 border rounded-lg text-sm bg-white"
+            className="px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#00875A]"
           >
             <option value="">Toutes catégories</option>
-            <option value="rent">Loyer</option>
-            <option value="transport">Transport</option>
-            <option value="salary">Salaire</option>
-            <option value="electricity">Électricité</option>
-            <option value="other">Autre</option>
+            {Object.entries(CATEGORY_LABELS).map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
           </select>
           <button
+            type="button"
             onClick={() => setShowForm(true)}
-            className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-medium"
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#00875A] hover:bg-[#047857] text-white rounded-lg text-sm font-medium transition"
           >
-            + Nouvelle dépense
+            <Plus className="w-4 h-4" strokeWidth={2} />
+            Nouvelle dépense
           </button>
         </div>
       </div>
 
-      <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 text-sm text-blue-800">
-        Total ce mois-ci : <strong>{formatXAF(totalMonth)}</strong>
+      <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 text-sm text-[#1D4ED8]">
+        Total ce mois-ci : <strong className="tabular-nums">{formatXAF(totalMonth)}</strong>
       </div>
 
       {showForm && (
-        <div className="bg-white rounded-xl border p-4 space-y-3">
-          <h2 className="font-semibold text-sm">Enregistrer une dépense</h2>
-          {error && <div className="p-2 bg-red-50 text-red-700 text-sm rounded">{error}</div>}
+        <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+          <h2 className="font-display font-semibold text-sm text-[#11201B]">
+            Enregistrer une dépense
+          </h2>
+          {error && (
+            <div className="p-2.5 bg-red-50 border border-red-200 text-[#B42318] text-sm rounded-lg">
+              {error}
+            </div>
+          )}
           <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div>
               <label className="text-xs font-medium text-slate-600">Catégorie</label>
               <select
                 value={form.category}
                 onChange={(e) => setForm({ ...form, category: e.target.value })}
-                className="w-full mt-1 px-3 py-2 border rounded-lg text-sm"
+                className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-sm"
               >
-                <option value="rent">Loyer</option>
-                <option value="transport">Transport</option>
-                <option value="salary">Salaire</option>
-                <option value="electricity">Électricité</option>
-                <option value="other">Autre</option>
+                {Object.entries(CATEGORY_LABELS).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
               </select>
             </div>
             <div>
@@ -124,7 +138,7 @@ export default function Expenses() {
                 min="0"
                 value={form.amount}
                 onChange={(e) => setForm({ ...form, amount: e.target.value })}
-                className="w-full mt-1 px-3 py-2 border rounded-lg text-sm"
+                className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-sm"
               />
             </div>
             <div>
@@ -132,14 +146,22 @@ export default function Expenses() {
               <input
                 value={form.note}
                 onChange={(e) => setForm({ ...form, note: e.target.value })}
-                className="w-full mt-1 px-3 py-2 border rounded-lg text-sm"
+                className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-sm"
               />
             </div>
             <div className="md:col-span-3 flex justify-end gap-2">
-              <button type="button" onClick={() => setShowForm(false)} className="px-4 py-2 text-sm bg-slate-100 rounded-lg">
+              <button
+                type="button"
+                onClick={() => setShowForm(false)}
+                className="px-4 py-2 text-sm bg-slate-100 rounded-lg"
+              >
                 Annuler
               </button>
-              <button type="submit" disabled={loading} className="px-4 py-2 text-sm bg-emerald-600 text-white rounded-lg disabled:opacity-50">
+              <button
+                type="submit"
+                disabled={loading}
+                className="px-4 py-2 text-sm bg-[#00875A] hover:bg-[#047857] text-white rounded-lg disabled:opacity-50"
+              >
                 {loading ? "Enregistrement..." : "Enregistrer"}
               </button>
             </div>
@@ -147,35 +169,80 @@ export default function Expenses() {
         </div>
       )}
 
-      <div className="bg-white rounded-xl border overflow-hidden">
+      {/* Vue Mobile : cartes */}
+      <div className="md:hidden space-y-2.5">
+        {filteredExpenses.map((e) => (
+          <div
+            key={e.id}
+            className="bg-white rounded-xl border border-slate-200 p-3.5 space-y-1.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-sm text-[#11201B]">
+                {CATEGORY_LABELS[e.category] || e.category}
+              </span>
+              <span className="font-bold text-sm text-[#B42318] tabular-nums">
+                {formatXAF(e.amount)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between text-xs text-slate-500">
+              <span>
+                {new Date(e.spent_at).toLocaleDateString("fr-FR")}
+                {e.note ? ` · ${e.note}` : ""}
+              </span>
+              {user?.role === "owner" && (
+                <button
+                  type="button"
+                  onClick={() => handleDelete(e.id)}
+                  className="p-1 text-[#B42318] hover:bg-red-50 rounded"
+                  aria-label="Supprimer la dépense"
+                >
+                  <Trash2 className="w-4 h-4" strokeWidth={1.75} />
+                </button>
+              )}
+            </div>
+          </div>
+        ))}
+        {filteredExpenses.length === 0 && (
+          <div className="bg-white rounded-xl border border-slate-200 text-center py-8 text-sm text-slate-500">
+            Aucune dépense enregistrée.
+          </div>
+        )}
+      </div>
+
+      {/* Vue Ordinateur : tableau */}
+      <div className="hidden md:block bg-white rounded-xl border border-slate-200 overflow-hidden">
         <table className="w-full text-sm">
           <thead className="bg-slate-50 text-xs uppercase text-slate-500">
             <tr>
-              <th className="text-left px-4 py-2">Date</th>
-              <th className="text-left px-4 py-2">Catégorie</th>
-              <th className="text-left px-4 py-2">Note</th>
-              <th className="text-right px-4 py-2">Montant</th>
-              {user?.role === "owner" && <th className="text-right px-4 py-2">Action</th>}
+              <th className="text-left px-4 py-2.5">Date</th>
+              <th className="text-left px-4 py-2.5">Catégorie</th>
+              <th className="text-left px-4 py-2.5">Note</th>
+              <th className="text-right px-4 py-2.5">Montant</th>
+              {user?.role === "owner" && <th className="text-right px-4 py-2.5">Action</th>}
             </tr>
           </thead>
           <tbody>
             {filteredExpenses.map((e) => (
-              <tr key={e.id} className="border-t">
-                <td className="px-4 py-2">{new Date(e.spent_at).toLocaleDateString("fr-FR")}</td>
-                <td className="px-4 py-2 capitalize">{e.category}</td>
-                <td className="px-4 py-2 text-slate-500">{e.note || "—"}</td>
-                <td className="px-4 py-2 text-right font-medium text-red-600">
+              <tr key={e.id} className="border-t border-slate-100">
+                <td className="px-4 py-2.5">
+                  {new Date(e.spent_at).toLocaleDateString("fr-FR")}
+                </td>
+                <td className="px-4 py-2.5 font-medium text-[#11201B]">
+                  {CATEGORY_LABELS[e.category] || e.category}
+                </td>
+                <td className="px-4 py-2.5 text-slate-500">{e.note || "—"}</td>
+                <td className="px-4 py-2.5 text-right font-medium text-[#B42318] tabular-nums">
                   {formatXAF(e.amount)}
                 </td>
-                {/* CORRIGE : bouton supprimer pour owner */}
                 {user?.role === "owner" && (
-                  <td className="px-4 py-2 text-right">
+                  <td className="px-4 py-2.5 text-right">
                     <button
                       type="button"
                       onClick={() => handleDelete(e.id)}
-                      className="text-xs text-red-600 hover:underline"
+                      className="inline-flex items-center justify-center p-1.5 text-[#B42318] hover:bg-red-50 rounded-lg"
+                      title="Supprimer"
                     >
-                      🗑️
+                      <Trash2 className="w-4 h-4" strokeWidth={1.75} />
                     </button>
                   </td>
                 )}
@@ -184,7 +251,9 @@ export default function Expenses() {
           </tbody>
         </table>
         {filteredExpenses.length === 0 && (
-          <div className="text-center py-8 text-sm text-slate-500">Aucune dépense enregistrée.</div>
+          <div className="text-center py-8 text-sm text-slate-500">
+            Aucune dépense enregistrée.
+          </div>
         )}
       </div>
     </div>

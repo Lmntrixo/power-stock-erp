@@ -1,14 +1,31 @@
 @import "tailwindcss";
 
-body {
-  margin: 0;
-  background-color: #f8fafc;
-  color: #0f172a;
-  font-family: system-ui, -apple-system, sans-serif;
+/* Palette sémantique PowerStock */
+:root {
+  --ps-forest: #00875A;       /* Couleur marque / en-têtes */
+  --ps-action: #00875A;       /* Boutons principaux / états actifs */
+  --ps-bright: #00A870;       /* Accents positifs */
+  --ps-ink: #11201B;          /* Texte principal */
+  --ps-amber: #8A4B08;        /* Avertissements / hors-ligne */
+  --ps-danger: #B42318;       /* Erreurs / ruptures de stock */
+  --ps-info: #1D4ED8;         /* Informations / devis */
+  --ps-bg: #F6F8F7;           /* Fond général doux */
 }
 
-/* --- Styles pour l'impression PDF --- */
+body {
+  margin: 0;
+  background-color: var(--ps-bg);
+  color: var(--ps-ink);
+  font-family: "Inter", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
 
+/* Titres en Space Grotesk pour un rendu net et professionnel */
+h1, h2, h3, .font-display {
+  font-family: "Space Grotesk", "Inter", system-ui, sans-serif;
+}
+
+/* --- Styles pour l'impression PDF (conservés à l'identique) --- */
 @media print {
   body * {
     visibility: hidden;
@@ -18,12 +35,12 @@ body {
   }
   .print-area {
     position: absolute;
-    left: 50%;                    /* ✅ Centrage horizontal */
+    left: 50%;
     top: 0;
-    transform: translateX(-50%);  /* ✅ Compense le left: 50% */
+    transform: translateX(-50%);
     width: 100%;
-    max-width: 21cm;              /* ✅ Largeur A4 standard */
-    padding: 1.5cm;               /* ✅ Marges A4 */
+    max-width: 21cm;
+    padding: 1.5cm;
     margin: 0;
     background: white;
     box-shadow: none !important;

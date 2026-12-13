@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from app.auth.schema import RegisterRequest
 from app.core.security import create_access_token, hash_password, verify_password
 from app.entreprise.entreprise_repository import EntrepriseRepository
-from app.entreprise.models import Entreprise
+from app.entreprise.models import Entreprise,StatutEntreprise
 from app.users.model import APPUser
 from app.users.schema import RoleEnum
 from app.users.user_repository import AppUserRepository
@@ -91,6 +91,7 @@ class AuthService:
                 email=data.entreprise_email,
                 currency=data.currency,
                 is_active=True,
+                statut=StatutEntreprise.en_attente,  # Bloque l'accès tant que non validée
             )
             self.db.add(entreprise)
             # flush() envoie l'INSERT a PostgreSQL sans valider la transaction :

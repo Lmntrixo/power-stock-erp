@@ -55,7 +55,10 @@ export async function apiFetch(endpoint, options = {}) {
                 : data.detail;
         }
 
-        throw new Error(message);
+       // On attache le code HTTP sur l'erreur pour permettre à AuthContext de détecter un 403
+        const error = new Error(message);
+        error.status = response.status;
+        throw error;
     }
 
     return data;
