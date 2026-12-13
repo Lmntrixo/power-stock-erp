@@ -1,5 +1,5 @@
-from sqlalchemy import Column, String, Numeric, Boolean, ForeignKey, UniqueConstraint
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import Column, String, Numeric, Boolean, ForeignKey, UniqueConstraint, text
+from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import relationship
 
 from app.core.database.connection import Base
@@ -19,6 +19,10 @@ class Product(BaseModelMixin, TenantMixin, Base):
     description = Column(String, nullable=True)
     image_url = Column(String(500), nullable=True)
     is_active = Column(Boolean, nullable=False, default=True)
+
+    # Attributs métier dynamiques selon le business_type de l'entreprise
+    # Ex: {"imei": "...", "warranty_months": 6} ou {"expiry_date": "2026-12-31", "batch_number": "LOT-01"}
+    attributes = Column(JSONB, nullable=False, default=dict,server_default=text("'{}'::jsonb"),)
 
     category_id = Column(
         UUID(as_uuid=True),

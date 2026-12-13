@@ -28,7 +28,7 @@ class EntrepriseUpdate(BaseModel):
     address: Optional[str] = Field(None, max_length=200)
     email: Optional[str] = Field(None, max_length=100)
     phone_number: Optional[str] = Field(None, max_length=20)
-    business_type: Optional[str] = Field(None, max_length=100)
+    #business_type: Optional[str] = Field(None, max_length=100)
     currency: Optional[str] = Field(None, max_length=10)
     niu: Optional[str] = None
     legal_mention: Optional[str] = None

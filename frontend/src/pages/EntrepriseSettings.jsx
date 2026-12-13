@@ -232,16 +232,21 @@ export default function EnterpriseSettings() {
               <label className="text-xs font-medium text-slate-600">Type d'activité</label>
               <select
                 name="business_type"
-                disabled={!isEditing}
+                disabled
                 value={form.business_type}
-                onChange={handleChange}
+                //onChange={handleChange}
                 className={inputClass}
               >
-                <option value="shop">Boutique / Commerce</option>
+                <option value="shop">Boutique / Commerce général</option>
+                <option value="phones">Téléphones / Électronique</option>
+                <option value="cosmetics">Cosmétiques / Beauté</option>
+                <option value="pharmacy">Pharmacie</option>
                 <option value="hardware">Quincaillerie</option>
                 <option value="restaurant">Restaurant</option>
-                <option value="pharmacy">Pharmacie</option>
               </select>
+              <p className="text-[11px] text-slate-400 mt-1">
+                Défini à la création de l'espace. Contactez le support en cas d'erreur.
+              </p>
             </div>
             <div>
               <label className="text-xs font-medium text-slate-600">Téléphone</label>

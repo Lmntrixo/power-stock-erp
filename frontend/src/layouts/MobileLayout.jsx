@@ -37,6 +37,7 @@ const DESKTOP_NAV = [
   { to: "/boutiques", label: "Boutiques", icon: Store, roles: ["owner"] },
   { to: "/equipe", label: "Équipe", icon: UserCog, roles: ["owner", "manager"] },
   { to: "/parametres", label: "Paramètres", icon: Sliders, roles: ["owner"] },
+  { to: "/audit", label: "Audit & Contrôle", icon: "🛡️", roles: ["owner", "manager"] },
 ];
 
 export default function MobileLayout() {

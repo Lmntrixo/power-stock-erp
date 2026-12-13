@@ -183,7 +183,7 @@ def cancel_sale(
     entreprise_id: UUID = Depends(get_current_entreprise),
     # Annulation : owner + manager seulement. Le cashier ne peut PAS annuler
     # (il doit appeler son responsable pour une annulation).
-    current_user: APPUser = Depends(require_roles(RoleEnum.owner, RoleEnum.manager)),
+    current_user: APPUser = Depends(require_roles(RoleEnum.owner, RoleEnum.manager,RoleEnum.cashier)),
     db: Session = Depends(get_db),
 ):
     """Annule une vente.

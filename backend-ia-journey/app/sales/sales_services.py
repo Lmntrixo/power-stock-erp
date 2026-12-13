@@ -426,12 +426,19 @@ class SalesService:
                 self.db.rollback()
                 raise
     #cancel pour annuler la vente
-    def cancel(self, order_id: UUID, entreprise_id: UUID, current_user: UUID, reason: str = "Annulation manuelle"):
+    def cancel(self, order_id: UUID, entreprise_id: UUID, current_user: UUID, reason: str = "Annulation manuelle",user_role=None):
         order = self.get_by_id(order_id, entreprise_id) # Utilise get_by_id pour avoir les retours
         
         if order.status == "cancelled":
             raise HTTPException(400, "Vente déjà annulée")
 
+        # Sécurité : un caissier ne peut pas annuler une vente déjà payée (même partiellement)
+        from app.users.schema import RoleEnum
+        if user_role == RoleEnum.cashier and float(order.amount_paid) > 0:
+            raise HTTPException(
+                403,
+                "Seul un gérant ou propriétaire peut annuler une vente déjà payée.",
+            )
         try:
             # 1. Remettre le stock (uniquement la quantité RESTANTE)
             for item in order.items:

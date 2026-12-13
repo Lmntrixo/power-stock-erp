@@ -34,6 +34,7 @@ import Customers from "./pages/Customers";
 import CustomerForm from "./pages/CustomerForm";
 import Quotes from "./pages/Quotes";
 import QuoteForm from "./pages/QuoteForm";
+import Audit from "./pages/Audit.jsx";
 
 // Écran affiché lorsque l'entreprise est en attente de validation ou suspendue (HTTP 403)
 function PendingValidationScreen({ message, onRetry, onLogout }) {
@@ -183,6 +184,7 @@ export default function App() {
             <Route path="/equipe/nouveau" element={<UserForm />} />
             <Route path="/ventes" element={<Sales />} />
             <Route path="/ventes/:id" element={<SaleDetail />} />
+            <Route path="/audit" element={<Audit />} />
           </Route>
 
           <Route path="*" element={<Navigate to="/" replace />} />

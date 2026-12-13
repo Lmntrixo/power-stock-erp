@@ -16,6 +16,9 @@ import {
   Share2,
   Link,
   Printer,
+  XCircle,
+  X,
+  ChevronUp,
 } from "lucide-react";
 import { useAuth } from "../context/useAuth";
 import { apiFetch } from "../api/client";
@@ -34,6 +37,8 @@ export default function Caisse() {
   const [stockByProduct, setStockByProduct] = useState({});
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
+  const [categories, setCategories] = useState([]);
+  const [selectedCategory, setSelectedCategory] = useState("");
 
   // === État panier ===
   const [cart, setCart] = useState([]);
@@ -47,6 +52,8 @@ export default function Caisse() {
   const [currentSale, setCurrentSale] = useState(null);
   const [showPayment, setShowPayment] = useState(false);
   const [showReceipt, setShowReceipt] = useState(false);
+  // Contrôle l'ouverture du tiroir panier sur mobile
+  const [showMobileCart, setShowMobileCart] = useState(false);
 
   // === État Session Caisse ===
   const [currentSession, setCurrentSession] = useState(null);
@@ -55,21 +62,23 @@ export default function Caisse() {
   const [initialAmount, setInitialAmount] = useState("0");
   const [countedAmount, setCountedAmount] = useState("");
 
-  // Chargement initial : produits + stock + clients + session de caisse
+  // Chargement initial : produits + stock + clients + session de caisse + catégories
   useEffect(() => {
     if (!activeShopId) return;
     let cancelled = false;
 
     async function load() {
       try {
-        const [prods, stock, custs, session] = await Promise.all([
+        const [prods, stock, custs, session, cats] = await Promise.all([
           apiFetch("/products?limit=500"),
           apiFetch(`/stock?shop_id=${activeShopId}`),
           apiFetch("/customers"),
           apiFetch(`/cash-sessions/current?shop_id=${activeShopId}`),
+          apiFetch("/categories"),
         ]);
         if (!cancelled) {
           setProducts(prods);
+          setCategories(cats);
           const stockMap = {};
           stock.forEach((s) => {
             stockMap[s.product_id] = Number(s.quantity);
@@ -145,11 +154,12 @@ export default function Caisse() {
 
   const filteredProducts = products.filter((p) => {
     const term = deferredSearch.trim().toLowerCase();
-    return (
+    const matchesSearch =
       !term ||
       p.name.toLowerCase().includes(term) ||
-      p.sku.toLowerCase().includes(term)
-    );
+      p.sku.toLowerCase().includes(term);
+    const matchesCategory = !selectedCategory || p.category_id === selectedCategory;
+    return matchesSearch && matchesCategory;
   });
 
   function addToCart(product) {
@@ -177,7 +187,9 @@ export default function Caisse() {
   function updateQty(productId, newQty) {
     const stockAvailable = stockByProduct[productId] || 0;
     if (newQty <= 0) {
-      setCart(cart.filter((item) => item.product.id !== productId));
+      const nextCart = cart.filter((item) => item.product.id !== productId);
+      setCart(nextCart);
+      if (nextCart.length === 0) setShowMobileCart(false);
       return;
     }
     if (newQty > stockAvailable) {
@@ -194,6 +206,7 @@ export default function Caisse() {
 
   const subtotal = cart.reduce((sum, item) => sum + item.quantity * item.unit_price, 0);
   const total = subtotal - discountAmount;
+  const totalItemsCount = cart.reduce((sum, item) => sum + Number(item.quantity), 0);
 
   async function handleValidate() {
     if (cart.length === 0 || !currentSession) return;
@@ -230,6 +243,7 @@ export default function Caisse() {
       }
 
       setCurrentSale(fullSale);
+      setShowMobileCart(false); // Ferme le tiroir mobile avant d'ouvrir l'encaissement
       setShowPayment(true);
       setCart([]);
       setCustomerId("");
@@ -248,7 +262,15 @@ export default function Caisse() {
     }
   }
 
-  function handlePaymentComplete() {
+  async function handlePaymentComplete() {
+    try {
+      if (currentSale?.id) {
+        const updatedSale = await apiFetch(`/sales/${currentSale.id}`);
+        setCurrentSale(updatedSale);
+      }
+    } catch (err) {
+      console.error(err);
+    }
     setShowPayment(false);
     setShowReceipt(true);
     apiFetch(`/cash-sessions/current?shop_id=${activeShopId}`)
@@ -256,9 +278,193 @@ export default function Caisse() {
       .catch(console.error);
   }
 
+  async function handleCancelUnpaidSale() {
+    if (!currentSale) return;
+    if (
+      !confirm(
+        `Annuler la vente #${currentSale.order_number} et remettre les articles en stock ?`
+      )
+    ) {
+      return;
+    }
+    try {
+      await apiFetch(`/sales/${currentSale.id}/cancel`, {
+        method: "POST",
+        body: JSON.stringify({ reason: "Annulation en caisse avant paiement" }),
+      });
+      setShowPayment(false);
+      setCurrentSale(null);
+
+      const newStock = await apiFetch(`/stock?shop_id=${activeShopId}`);
+      const stockMap = {};
+      newStock.forEach((s) => {
+        stockMap[s.product_id] = Number(s.quantity);
+      });
+      setStockByProduct(stockMap);
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
   function handleCloseReceipt() {
     setShowReceipt(false);
     setCurrentSale(null);
+  }
+
+  // Contenu réutilisable du panier (partagé entre colonne PC et tiroir mobile)
+  function renderCartContent() {
+    return (
+      <>
+        <div className="flex gap-2 mb-3">
+          <select
+            value={customerId}
+            onChange={(e) => setCustomerId(e.target.value)}
+            className="flex-1 px-3 py-2 rounded-lg border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#00875A]"
+          >
+            <option value="">Client passage (anonyme)</option>
+            {customers.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => setShowNewClient(true)}
+            className="px-3 py-2 bg-slate-100 border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-200 transition"
+            title="Créer un client"
+          >
+            <UserPlus className="w-4 h-4" strokeWidth={1.75} />
+          </button>
+        </div>
+
+        {showNewClient && (
+          <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2 mb-3">
+            <input
+              placeholder="Nom du client"
+              value={newClient.name}
+              onChange={(e) => setNewClient({ ...newClient, name: e.target.value })}
+              className="w-full px-2.5 py-1.5 border border-slate-200 bg-white rounded text-sm"
+            />
+            <input
+              placeholder="Téléphone (optionnel)"
+              value={newClient.phone}
+              onChange={(e) => setNewClient({ ...newClient, phone: e.target.value })}
+              className="w-full px-2.5 py-1.5 border border-slate-200 bg-white rounded text-sm"
+            />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!newClient.name) return;
+                  try {
+                    const created = await apiFetch("/customers", {
+                      method: "POST",
+                      body: JSON.stringify({ ...newClient, is_active: true }),
+                    });
+                    setCustomers([...customers, created]);
+                    setCustomerId(created.id);
+                    setShowNewClient(false);
+                    setNewClient({ name: "", phone: "" });
+                  } catch (err) {
+                    alert(err.message);
+                  }
+                }}
+                className="flex-1 bg-[#00875A] hover:bg-[#047857] text-white rounded py-1.5 text-xs font-medium"
+              >
+                Créer
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowNewClient(false)}
+                className="flex-1 bg-slate-200 text-slate-700 rounded py-1.5 text-xs font-medium"
+              >
+                Annuler
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="flex-1 overflow-y-auto space-y-2.5 mb-3">
+          {cart.length === 0 ? (
+            <div className="text-center text-sm text-slate-400 py-8">Panier vide</div>
+          ) : (
+            cart.map((item) => (
+              <div key={item.product.id} className="border-b border-slate-100 pb-2.5">
+                <div className="font-medium text-sm text-[#11201B]">{item.product.name}</div>
+                <div className="flex items-center justify-between mt-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => updateQty(item.product.id, item.quantity - 1)}
+                      className="w-7 h-7 rounded bg-slate-100 text-slate-700 flex items-center justify-center hover:bg-slate-200"
+                      aria-label="Diminuer"
+                    >
+                      <Minus className="w-3.5 h-3.5" strokeWidth={2} />
+                    </button>
+                    <span className="w-8 text-center text-sm font-medium tabular-nums">
+                      {formatQty(item.quantity)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => updateQty(item.product.id, item.quantity + 1)}
+                      className="w-7 h-7 rounded bg-slate-100 text-slate-700 flex items-center justify-center hover:bg-slate-200"
+                      aria-label="Augmenter"
+                    >
+                      <Plus className="w-3.5 h-3.5" strokeWidth={2} />
+                    </button>
+                  </div>
+                  <span className="font-semibold text-sm text-[#11201B] tabular-nums">
+                    {(item.quantity * item.unit_price).toLocaleString("fr-FR")} XAF
+                  </span>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {cart.length > 0 && (
+          <div className="border-t border-slate-200 pt-3 space-y-2">
+            <div className="flex justify-between text-sm">
+              <span className="text-slate-600">Sous-total</span>
+              <span className="font-medium tabular-nums">
+                {subtotal.toLocaleString("fr-FR")} XAF
+              </span>
+            </div>
+            <div className="flex justify-between items-center text-sm">
+              <span className="text-slate-600">Remise</span>
+              <input
+                type="number"
+                min="0"
+                max={subtotal}
+                value={discountAmount}
+                onChange={(e) => setDiscountAmount(Number(e.target.value) || 0)}
+                className="w-24 px-2 py-1 text-right border border-slate-200 rounded text-sm tabular-nums"
+              />
+            </div>
+            <div className="flex justify-between text-base font-bold border-t pt-2">
+              <span>TOTAL</span>
+              <span className="text-[#00875A] tabular-nums">
+                {total.toLocaleString("fr-FR")} XAF
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleValidate}
+              disabled={loading || !currentSession}
+              className="w-full py-3 rounded-xl bg-[#00875A] hover:bg-[#047857] text-white font-semibold disabled:opacity-50 mt-2 flex items-center justify-center gap-2 transition"
+            >
+              <Check className="w-4 h-4" strokeWidth={2} />
+              {loading
+                ? "Validation..."
+                : !currentSession
+                ? "Caisse fermée"
+                : "Valider la vente"}
+            </button>
+          </div>
+        )}
+      </>
+    );
   }
 
   return (
@@ -266,7 +472,7 @@ export default function Caisse() {
       {/* Bandeau d'état de la caisse */}
       <div className="w-full">
         {!currentSession ? (
-          <div className="bg-red-50 border border-red-200 text-[#B42318] p-3.5 rounded-xl flex flex-wrap justify-between items-center gap-3 shadow-sm">
+          <div className="bg-amber-50 border border-amber-200 text-[#8A4B08] p-3.5 rounded-xl flex flex-wrap justify-between items-center gap-3 shadow-sm">
             <div className="flex items-start gap-2.5">
               <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" strokeWidth={1.75} />
               <div>
@@ -279,7 +485,7 @@ export default function Caisse() {
             <button
               type="button"
               onClick={() => setShowOpenModal(true)}
-              className="px-4 py-2 bg-[#B42318] text-white rounded-lg font-medium text-sm hover:opacity-90 transition"
+              className="px-4 py-2 bg-[#00875A] hover:bg-[#047857] text-white rounded-lg font-medium text-sm transition"
             >
               Ouvrir la caisse
             </button>
@@ -309,7 +515,7 @@ export default function Caisse() {
                 setCountedAmount(currentSession.expected_in_drawer.toString());
                 setShowCloseModal(true);
               }}
-              className="px-4 py-2 bg-[#00875A] text-white rounded-lg font-medium text-sm hover:bg-emerald-700 transition"
+              className="px-4 py-2 bg-[#00875A] hover:bg-[#047857] text-white rounded-lg font-medium text-sm transition"
             >
               Fermer la caisse
             </button>
@@ -317,10 +523,11 @@ export default function Caisse() {
         )}
       </div>
 
-      {/* Grille principale : Catalogue à gauche + Panier à droite */}
+      {/* Grille principale : Catalogue à gauche + Panier fixe à droite sur PC */}
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_400px] gap-4 flex-1">
-        {/* Colonne gauche : recherche + grille produits */}
-        <div className="space-y-4">
+        {/* Colonne gauche : recherche + catégories + grille produits */}
+        {/* pb-20 sur mobile si le panier contient des articles pour éviter que la barre flottante masque les derniers produits */}
+        <div className={`space-y-4 ${cart.length > 0 ? "pb-20 lg:pb-0" : ""}`}>
           <div className="relative">
             <Search
               className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"
@@ -336,6 +543,37 @@ export default function Caisse() {
             />
           </div>
 
+          {/* Filtres rapides par catégorie (scrollbar masquée proprement) */}
+          {categories.length > 0 && (
+            <div className="flex items-center gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <button
+                type="button"
+                onClick={() => setSelectedCategory("")}
+                className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap border transition ${
+                  selectedCategory === ""
+                    ? "bg-[#00875A] text-white border-[#00875A]"
+                    : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                }`}
+              >
+                Tout
+              </button>
+              {categories.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setSelectedCategory(cat.id)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap border transition ${
+                    selectedCategory === cat.id
+                      ? "bg-[#00875A] text-white border-[#00875A]"
+                      : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                  }`}
+                >
+                  {cat.name}
+                </button>
+              ))}
+            </div>
+          )}
+
           {error && (
             <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-[#B42318] text-sm">
               {error}
@@ -346,202 +584,151 @@ export default function Caisse() {
             {filteredProducts.map((product) => {
               const stock = stockByProduct[product.id] || 0;
               const isOutOfStock = stock <= 0;
+              const inCartItem = cart.find((c) => c.product.id === product.id);
+              const qtyInCart = inCartItem ? Number(inCartItem.quantity) : 0;
+
               return (
-                <button
+                <div
                   key={product.id}
-                  type="button"
-                  onClick={() => addToCart(product)}
-                  disabled={isOutOfStock}
-                  className={`text-left p-3.5 rounded-xl border transition ${
+                  onClick={() => {
+                    if (!isOutOfStock) addToCart(product);
+                  }}
+                  role="button"
+                  tabIndex={isOutOfStock ? -1 : 0}
+                  onKeyDown={(e) => {
+                    if (!isOutOfStock && (e.key === "Enter" || e.key === " ")) {
+                      e.preventDefault();
+                      addToCart(product);
+                    }
+                  }}
+                  className={`text-left p-3.5 rounded-xl border transition select-none flex flex-col justify-between ${
                     isOutOfStock
                       ? "bg-slate-100 border-slate-200 opacity-50 cursor-not-allowed"
-                      : "bg-white border-slate-200 hover:border-[#00875A] hover:shadow-sm"
+                      : qtyInCart > 0
+                      ? "bg-emerald-50/40 border-[#00875A] shadow-sm cursor-pointer"
+                      : "bg-white border-slate-200 hover:border-[#00875A] hover:shadow-sm cursor-pointer"
                   }`}
                 >
-                  <div className="font-semibold text-[#11201B] text-sm truncate">
-                    {product.name}
+                  <div>
+                    <div className="font-semibold text-[#11201B] text-sm truncate">
+                      {product.name}
+                    </div>
+                    <div className="text-xs text-slate-500 mt-1">SKU : {product.sku}</div>
                   </div>
-                  <div className="text-xs text-slate-500 mt-1">SKU : {product.sku}</div>
-                  <div className="flex items-center justify-between mt-2.5">
-                    <span className="font-bold text-[#00875A] text-sm tabular-nums">
-                      {Number(product.sale_price).toLocaleString("fr-FR")} XAF
-                    </span>
-                    <span className="text-xs text-slate-600 tabular-nums">
-                      Stock : {stock}
-                    </span>
+
+                  <div className="mt-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-bold text-[#00875A] text-sm tabular-nums">
+                        {Number(product.sale_price).toLocaleString("fr-FR")} XAF
+                      </span>
+                      <span className="text-xs text-slate-600 tabular-nums">
+                        Stock : {stock}
+                      </span>
+                    </div>
+
+                    {/* Contrôles rapides - / + directement sur la carte si le produit est dans le panier */}
+                    {qtyInCart > 0 && (
+                      <div
+                        className="flex items-center justify-between bg-white border border-emerald-200 rounded-lg px-1.5 py-1"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => updateQty(product.id, qtyInCart - 1)}
+                          className="w-7 h-7 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center"
+                          aria-label="Diminuer la quantité"
+                        >
+                          <Minus className="w-3.5 h-3.5" strokeWidth={2} />
+                        </button>
+                        <span className="text-xs font-bold text-[#00875A] tabular-nums">
+                          {formatQty(qtyInCart)} au panier
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => updateQty(product.id, qtyInCart + 1)}
+                          className="w-7 h-7 rounded bg-[#00875A] hover:bg-[#047857] text-white flex items-center justify-center"
+                          aria-label="Augmenter la quantité"
+                        >
+                          <Plus className="w-3.5 h-3.5" strokeWidth={2} />
+                        </button>
+                      </div>
+                    )}
                   </div>
-                </button>
+                </div>
               );
             })}
           </div>
         </div>
 
-        {/* Colonne droite : Panier */}
-        <aside className="bg-white rounded-xl border border-slate-200 p-4 flex flex-col lg:sticky lg:top-4 lg:h-[calc(100vh-160px)]">
+        {/* Colonne droite : Panier fixe uniquement sur PC (lg et +) */}
+        <aside className="hidden lg:flex bg-white rounded-xl border border-slate-200 p-4 flex-col lg:sticky lg:top-4 lg:h-[calc(100vh-160px)]">
           <h2 className="font-display font-bold text-[#11201B] mb-3 flex items-center gap-2">
             <ShoppingCart className="w-4 h-4 text-[#00875A]" strokeWidth={1.75} />
             Panier
           </h2>
-
-          <div className="flex gap-2 mb-3">
-            <select
-              value={customerId}
-              onChange={(e) => setCustomerId(e.target.value)}
-              className="flex-1 px-3 py-2 rounded-lg border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#00875A]"
-            >
-              <option value="">Client passage (anonyme)</option>
-              {customers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              onClick={() => setShowNewClient(true)}
-              className="px-3 py-2 bg-slate-100 border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-200 transition"
-              title="Créer un client"
-            >
-              <UserPlus className="w-4 h-4" strokeWidth={1.75} />
-            </button>
-          </div>
-
-          {showNewClient && (
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2 mb-3">
-              <input
-                placeholder="Nom du client"
-                value={newClient.name}
-                onChange={(e) => setNewClient({ ...newClient, name: e.target.value })}
-                className="w-full px-2.5 py-1.5 border border-slate-200 bg-white rounded text-sm"
-              />
-              <input
-                placeholder="Téléphone (optionnel)"
-                value={newClient.phone}
-                onChange={(e) => setNewClient({ ...newClient, phone: e.target.value })}
-                className="w-full px-2.5 py-1.5 border border-slate-200 bg-white rounded text-sm"
-              />
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={async () => {
-                    if (!newClient.name) return;
-                    try {
-                      const created = await apiFetch("/customers", {
-                        method: "POST",
-                        body: JSON.stringify({ ...newClient, is_active: true }),
-                      });
-                      setCustomers([...customers, created]);
-                      setCustomerId(created.id);
-                      setShowNewClient(false);
-                      setNewClient({ name: "", phone: "" });
-                    } catch (err) {
-                      alert(err.message);
-                    }
-                  }}
-                  className="flex-1 bg-[#00875A] text-white rounded py-1.5 text-xs font-medium"
-                >
-                  Créer
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowNewClient(false)}
-                  className="flex-1 bg-slate-200 text-slate-700 rounded py-1.5 text-xs font-medium"
-                >
-                  Annuler
-                </button>
-              </div>
-            </div>
-          )}
-
-          <div className="flex-1 overflow-y-auto space-y-2.5 mb-3">
-            {cart.length === 0 ? (
-              <div className="text-center text-sm text-slate-400 py-8">Panier vide</div>
-            ) : (
-              cart.map((item) => (
-                <div key={item.product.id} className="border-b border-slate-100 pb-2.5">
-                  <div className="font-medium text-sm text-[#11201B]">{item.product.name}</div>
-                  <div className="flex items-center justify-between mt-1.5">
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => updateQty(item.product.id, item.quantity - 1)}
-                        className="w-7 h-7 rounded bg-slate-100 text-slate-700 flex items-center justify-center hover:bg-slate-200"
-                        aria-label="Diminuer"
-                      >
-                        <Minus className="w-3.5 h-3.5" strokeWidth={2} />
-                      </button>
-                      <span className="w-8 text-center text-sm font-medium tabular-nums">
-                        {formatQty(item.quantity)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => updateQty(item.product.id, item.quantity + 1)}
-                        className="w-7 h-7 rounded bg-slate-100 text-slate-700 flex items-center justify-center hover:bg-slate-200"
-                        aria-label="Augmenter"
-                      >
-                        <Plus className="w-3.5 h-3.5" strokeWidth={2} />
-                      </button>
-                    </div>
-                    <span className="font-semibold text-sm text-[#11201B] tabular-nums">
-                      {(item.quantity * item.unit_price).toLocaleString("fr-FR")} XAF
-                    </span>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-
-          {cart.length > 0 && (
-            <div className="border-t border-slate-200 pt-3 space-y-2">
-              <div className="flex justify-between text-sm">
-                <span className="text-slate-600">Sous-total</span>
-                <span className="font-medium tabular-nums">
-                  {subtotal.toLocaleString("fr-FR")} XAF
-                </span>
-              </div>
-              <div className="flex justify-between items-center text-sm">
-                <span className="text-slate-600">Remise</span>
-                <input
-                  type="number"
-                  min="0"
-                  max={subtotal}
-                  value={discountAmount}
-                  onChange={(e) => setDiscountAmount(Number(e.target.value) || 0)}
-                  className="w-24 px-2 py-1 text-right border border-slate-200 rounded text-sm tabular-nums"
-                />
-              </div>
-              <div className="flex justify-between text-base font-bold border-t pt-2">
-                <span>TOTAL</span>
-                <span className="text-[#00875A] tabular-nums">
-                  {total.toLocaleString("fr-FR")} XAF
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={handleValidate}
-                disabled={loading || !currentSession}
-                className="w-full py-3 rounded-xl bg-[#00875A] hover:bg-emerald-700 text-white font-semibold disabled:opacity-50 mt-2 flex items-center justify-center gap-2 transition"
-              >
-                <Check className="w-4 h-4" strokeWidth={2} />
-                {loading
-                  ? "Validation..."
-                  : !currentSession
-                  ? "Caisse fermée"
-                  : "Valider la vente"}
-              </button>
-            </div>
-          )}
+          {renderCartContent()}
         </aside>
       </div>
+
+      {/* ==================== BARRE FLOTTANTE MOBILE ==================== */}
+      {/* Visible uniquement sur mobile/tablette (< lg) dès qu'il y a au moins 1 article */}
+      {cart.length > 0 && !showMobileCart && (
+        <div className="lg:hidden fixed bottom-[68px] left-3 right-3 z-30">
+          <button
+            type="button"
+            onClick={() => setShowMobileCart(true)}
+            className="w-full bg-[#11201B] text-white rounded-2xl px-4 py-3 shadow-xl flex items-center justify-between gap-3"
+          >
+            <div className="text-left">
+              <div className="text-[11px] text-slate-300">
+                {formatQty(totalItemsCount)}{" "}
+                {totalItemsCount > 1 ? "articles" : "article"}
+              </div>
+              <div className="font-display text-base font-bold tabular-nums">
+                {total.toLocaleString("fr-FR")} XAF
+              </div>
+            </div>
+            <span className="px-4 py-2 rounded-xl bg-[#00875A] text-white text-sm font-semibold inline-flex items-center gap-1.5">
+              Voir & Encaisser
+              <ChevronUp className="w-4 h-4" strokeWidth={2} />
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* ==================== TIROIR PANIER MOBILE (BOTTOM SHEET) ==================== */}
+      {showMobileCart && (
+        <div className="lg:hidden fixed inset-0 z-40 bg-black/50 flex items-end">
+          <div className="bg-white w-full rounded-t-2xl p-4 max-h-[85vh] flex flex-col shadow-2xl">
+            <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-200">
+              <h2 className="font-display font-bold text-[#11201B] flex items-center gap-2">
+                <ShoppingCart className="w-4 h-4 text-[#00875A]" strokeWidth={1.75} />
+                Panier ({formatQty(totalItemsCount)})
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowMobileCart(false)}
+                className="p-1.5 rounded-lg bg-slate-100 text-slate-600"
+                aria-label="Fermer le panier"
+              >
+                <X className="w-4 h-4" strokeWidth={2} />
+              </button>
+            </div>
+            {renderCartContent()}
+          </div>
+        </div>
+      )}
 
       {/* Modales Paiement & Ticket */}
       {showPayment && currentSale && (
         <PaymentModal
           sale={currentSale}
           onComplete={handlePaymentComplete}
+          onCancelSale={handleCancelUnpaidSale}
           onClose={() => setShowPayment(false)}
         />
       )}
+
       {showReceipt && currentSale && (
         <ReceiptModal
           sale={currentSale}
@@ -581,7 +768,7 @@ export default function Caisse() {
               <button
                 type="button"
                 onClick={handleOpenSession}
-                className="flex-1 py-2 bg-[#00875A] text-white rounded-lg text-sm font-bold"
+                className="flex-1 py-2 bg-[#00875A] hover:bg-[#047857] text-white rounded-lg text-sm font-bold"
               >
                 Ouvrir
               </button>
@@ -619,6 +806,34 @@ export default function Caisse() {
                 <span>Attendu en tiroir :</span>
                 <span className="tabular-nums">
                   {Number(currentSession.expected_in_drawer).toLocaleString("fr-FR")} F
+                </span>
+              </div>
+            </div>
+
+            <div className="bg-blue-50/70 border border-blue-100 p-3 rounded-xl text-xs space-y-1">
+              <p className="font-semibold text-slate-700 mb-1">
+                Encaissements digitaux (hors tiroir)
+              </p>
+              <div className="flex justify-between text-slate-600">
+                <span>MTN MoMo :</span>
+                <span className="font-medium tabular-nums">
+                  {Number(currentSession.mtn_momo_sales || 0).toLocaleString("fr-FR")} F
+                </span>
+              </div>
+              <div className="flex justify-between text-slate-600">
+                <span>Orange Money :</span>
+                <span className="font-medium tabular-nums">
+                  {Number(currentSession.orange_money_sales || 0).toLocaleString("fr-FR")} F
+                </span>
+              </div>
+              <div className="flex justify-between text-slate-600">
+                <span>Virements / Autres :</span>
+                <span className="font-medium tabular-nums">
+                  {(
+                    Number(currentSession.bank_sales || 0) +
+                    Number(currentSession.other_sales || 0)
+                  ).toLocaleString("fr-FR")}{" "}
+                  F
                 </span>
               </div>
             </div>
@@ -679,7 +894,7 @@ export default function Caisse() {
 // ============================================================
 // Composant PaymentModal : gestion du paiement multi-modes
 // ============================================================
-function PaymentModal({ sale, onComplete, onClose }) {
+function PaymentModal({ sale, onComplete, onCancelSale, onClose }) {
   const [method, setMethod] = useState("cash");
   const [amount, setAmount] = useState("");
   const [providerRef, setProviderRef] = useState("");
@@ -819,6 +1034,9 @@ function PaymentModal({ sale, onComplete, onClose }) {
                   placeholder="Ex: MP261201..."
                   className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-lg text-sm"
                 />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Saisie manuelle du montant et de la référence pour le suivi en caisse. Le paiement par QR Code sera disponible dans le plan Pro.
+                </p>
               </div>
             )}
 
@@ -832,24 +1050,37 @@ function PaymentModal({ sale, onComplete, onClose }) {
           </form>
         )}
 
-        <div className="flex gap-2 pt-2 border-t">
+        <div className="flex flex-col gap-2 pt-2 border-t">
           {remaining <= 0 ? (
             <button
               type="button"
               onClick={onComplete}
-              className="flex-1 py-3 rounded-xl bg-[#00875A] hover:bg-emerald-700 text-white font-semibold flex items-center justify-center gap-2"
+              className="w-full py-3 rounded-xl bg-[#00875A] hover:bg-[#047857] text-white font-semibold flex items-center justify-center gap-2 transition"
             >
               <Check className="w-4 h-4" strokeWidth={2} />
               Terminer & Afficher le ticket
             </button>
           ) : (
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex-1 py-2 rounded-xl bg-slate-100 text-slate-700 text-sm"
-            >
-              Payer plus tard (laisser la vente ouverte)
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-full py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm transition"
+              >
+                Payer plus tard (laisser la vente ouverte)
+              </button>
+
+              {payments.length === 0 && onCancelSale && (
+                <button
+                  type="button"
+                  onClick={onCancelSale}
+                  className="w-full py-2 rounded-xl bg-red-50 hover:bg-red-100 text-[#B42318] border border-red-200 text-sm font-medium inline-flex items-center justify-center gap-1.5 transition"
+                >
+                  <XCircle className="w-4 h-4" strokeWidth={1.75} />
+                  Annuler la vente (remettre en stock)
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -897,7 +1128,6 @@ function ReceiptModal({ sale, products = [], customers = [], onClose }) {
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 print:static print:bg-transparent print:p-0">
       <div className="print-area bg-white rounded-2xl p-6 sm:p-8 max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl print:max-h-none print:shadow-none print:p-0">
-        {/* Zone scrollable de la facture */}
         <div className="overflow-y-auto flex-1 space-y-6 pr-1 print:overflow-visible">
           <div className="text-center border-b-2 border-slate-200 pb-4">
             {enterprise?.logo_url && (
@@ -907,7 +1137,6 @@ function ReceiptModal({ sale, products = [], customers = [], onClose }) {
                 }`}
                 alt="Logo"
                 onError={(e) => {
-                  // Masque l'image proprement si le fichier logo est introuvable
                   e.currentTarget.style.display = "none";
                 }}
                 className="h-16 mx-auto mb-2 object-contain"
@@ -1031,13 +1260,12 @@ function ReceiptModal({ sale, products = [], customers = [], onClose }) {
           </div>
         </div>
 
-        {/* Actions fixes en bas (masquées à l'impression) */}
         <div className="flex flex-col gap-2 pt-4 mt-4 border-t border-slate-200 shrink-0 no-print">
           <div className="flex gap-2">
             <button
               type="button"
               onClick={sendWhatsAppInvoice}
-              className="flex-1 py-2 bg-[#00875A] text-white rounded-xl text-sm font-medium hover:bg-emerald-700 transition inline-flex items-center justify-center gap-1.5"
+              className="flex-1 py-2 bg-[#00875A] hover:bg-[#047857] text-white rounded-xl text-sm font-medium transition inline-flex items-center justify-center gap-1.5"
             >
               <Share2 className="w-4 h-4" strokeWidth={1.75} />
               Envoyer sur WhatsApp
@@ -1063,7 +1291,7 @@ function ReceiptModal({ sale, products = [], customers = [], onClose }) {
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 py-2 bg-[#00875A] text-white rounded-xl text-sm font-medium hover:bg-emerald-700 transition"
+              className="flex-1 py-2 bg-[#00875A] hover:bg-[#047857] text-white rounded-xl text-sm font-medium transition"
             >
               Nouvelle vente
             </button>

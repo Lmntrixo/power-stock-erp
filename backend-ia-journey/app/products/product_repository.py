@@ -62,6 +62,7 @@ class ProductRepository:
             description=data.description,
             image_url=data.image_url,
             is_active=data.is_active,
+            attributes=data.attributes or {},
             entreprise_id=entreprise_id,
         )
         self.db.add(product)
@@ -86,4 +87,3 @@ class ProductRepository:
         product.deleted_at = datetime.now(timezone.utc)
         self.db.commit()
         return True
-    

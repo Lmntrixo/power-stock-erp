@@ -10,7 +10,7 @@ export default function Register() {
 
   const [form, setForm] = useState({
     entreprise_name: "",
-    business_type: "shop",
+    business_type: "",
     address: "",
     currency: "XAF",
     owner_name: "",
@@ -76,15 +76,19 @@ export default function Register() {
               className="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#00875A]"
             />
             <select
+              required
               name="business_type"
               value={form.business_type}
               onChange={handleChange}
-              className="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#00875A]"
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#00875A]"
             >
-              <option value="shop">Boutique / Commerce</option>
-              <option value="hardware">Quincaillerie</option>
-              <option value="pharmacy">Pharmacie</option>
-              <option value="restaurant">Restaurant</option>
+              <option value="">-- Choisissez votre secteur d'activité --</option>
+                <option value="shop">Boutique / Commerce général</option>
+                <option value="phones">Téléphones / Électronique</option>
+                <option value="cosmetics">Cosmétiques / Beauté</option>
+                <option value="pharmacy">Pharmacie</option>
+                <option value="hardware">Quincaillerie</option>
+                <option value="restaurant">Restaurant</option>
             </select>
           </div>
 

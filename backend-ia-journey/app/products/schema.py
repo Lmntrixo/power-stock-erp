@@ -1,6 +1,6 @@
 from uuid import UUID
 from decimal import Decimal
-from typing import Optional
+from typing import Optional, Any
 from pydantic import BaseModel, Field, ConfigDict, field_validator
 
 
@@ -22,6 +22,8 @@ class ProductCreate(BaseModel):
     description: Optional[str] = None
     image_url: Optional[str] = Field(None, max_length=500)
     is_active: bool = True
+    # Dictionnaire libre pour les champs spécifiques au métier
+    attributes: dict[str, Any] = Field(default_factory=dict)
 
     model_config = ConfigDict(extra="forbid")
     _v_cat = field_validator("category_id", mode="before")(_empty_to_none)
@@ -39,6 +41,7 @@ class ProductUpdate(BaseModel):
     description: Optional[str] = None
     image_url: Optional[str] = Field(None, max_length=500)
     is_active: Optional[bool] = None
+    attributes: Optional[dict[str, Any]] = None
 
     model_config = ConfigDict(extra="forbid")
     _v_cat = field_validator("category_id", mode="before")(_empty_to_none)
@@ -58,5 +61,6 @@ class ProductResponse(BaseModel):
     description: Optional[str] = None
     image_url: Optional[str] = None
     is_active: bool
+    attributes: dict[str, Any] = Field(default_factory=dict)
 
     model_config = ConfigDict(from_attributes=True)

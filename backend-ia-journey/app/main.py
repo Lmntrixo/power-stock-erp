@@ -23,6 +23,7 @@ from app.sales.public_routes import router as public_router
 from app.expenses.expense_routes import router as expense_router
 from app.cash.cash_routes import router as cash_router
 from app.quote.routes import router as quote_router
+from app.audit.audit_routes import router as audit_router
 import os
 
 #Config SENTRY
@@ -89,3 +90,4 @@ app.include_router(quote_router)
 app.include_router(expense_router)
 app.include_router(cash_router)
 app.include_router(public_router)
+app.include_router(audit_router)
