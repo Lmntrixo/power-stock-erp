@@ -1132,6 +1132,7 @@ function ReceiptModal({ sale, products = [], customers = [], onClose }) {
           <div className="text-center border-b-2 border-slate-200 pb-4">
             {enterprise?.logo_url && (
               <img
+              
                 src={`${import.meta.env.VITE_API_URL?.replace("/api", "")}${
                   enterprise.logo_url
                 }`}
