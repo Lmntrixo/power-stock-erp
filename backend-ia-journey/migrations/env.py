@@ -21,6 +21,8 @@ from app.sales import models
 import app.quote.models  # <-- AJOUTE CETTE LIGNE
 import app.expenses.models
 import app.cash.models
+from app.sync import models
+from app.sync import models as _sync_models  # noqa: F401
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
 config = context.config

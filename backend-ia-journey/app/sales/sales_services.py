@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.customers.customer_repository import CustomerRepository
+from app.entreprise.models import Entreprise
 from app.products.product_repository import ProductRepository
 from app.sales.models import Payment, SalesOrder, OrderItem
 from app.sales.sales_repository import SalesRepository
@@ -12,6 +13,10 @@ from app.sales.schema import PaymentCreate, SalesOrderCreate, SalesOrderUpdate
 from app.shop.shop_repository import ShopRepository
 from app.stock_movements.schema import MovementType
 from app.stock_movements.stock_movement_services import StockService
+
+
+# Types de boutiques où le prix catalogue est strictement fixe (aucune négociation à la caisse)
+FIXED_PRICE_BUSINESS_TYPES = {"pharmacy"}
 
 
 class SalesService:
@@ -52,11 +57,12 @@ class SalesService:
             if self.customer_repo.get_by_id(data.customer_id, entreprise_id) is None:
                 raise HTTPException(404, "Client introuvable")
         
+        # Vérifie le type de boutique pour savoir si les prix sont strictement fixes (ex: pharmacie)
+        entreprise = self.db.query(Entreprise).filter(Entreprise.id == entreprise_id).first()
+        is_fixed_pricing = bool(entreprise and entreprise.business_type in FIXED_PRICE_BUSINESS_TYPES)
+
         # 3. Verifie que TOUS les produits existent dans l'entreprise
         # ET copie leur unit_cost actuel (purchase_price)
-        # ANALOGIE : le caissier scanne chaque article. Le systeme copie
-        # le prix de vente affiche EN RAYON (client) et le cout d'achat
-        # du produit (interne, pour le benefice).
         items_data = []
         subtotal = Decimal("0")
         
@@ -65,16 +71,36 @@ class SalesService:
             if product is None:
                 raise HTTPException(404, f"Produit introuvable: {item_input.product_id}")
             
-            # Calcule line_total = (qty * unit_price) - discount
-            line_total = (item_input.quantity * item_input.unit_price) - item_input.discount_amount
+            # RÈGLE MÉTIER + SÉCURITÉ :
+            # - En pharmacie (prix fixes) : le prix unitaire doit être exactement le prix catalogue.
+            # - Ailleurs (téléphones, quincaillerie...) : vente au-dessus du prix catalogue autorisée,
+            #   mais prix inférieur bloqué (pour baisser, utiliser le champ Remise).
+            if is_fixed_pricing:
+                if item_input.unit_price != product.sale_price:
+                    raise HTTPException(
+                        400,
+                        f"Les prix sont fixes pour ce type de boutique ({entreprise.business_type}). "
+                        f"Le prix unitaire de '{product.name}' doit être exactement {product.sale_price} F.",
+                    )
+                unit_price = product.sale_price
+            else:
+                if item_input.unit_price < product.sale_price:
+                    raise HTTPException(
+                        400,
+                        f"Le prix unitaire de '{product.name}' ({item_input.unit_price} F) "
+                        f"ne peut pas être inférieur au prix catalogue ({product.sale_price} F). "
+                        "Utilisez le champ Remise.",
+                    )
+                unit_price = item_input.unit_price
+            line_total = (item_input.quantity * unit_price) - item_input.discount_amount
             if line_total < 0:
                 raise HTTPException(400, "line_total ne peut pas etre negatif (remise trop elevee)")
-            
+
             items_data.append({
                 "product_id": product.id,
                 "quantity": item_input.quantity,
-                "unit_price": item_input.unit_price,
-                "unit_cost": product.purchase_price,   # ← COPIE du cout actuel
+                "unit_price": unit_price,
+                "unit_cost": product.purchase_price,
                 "discount_amount": item_input.discount_amount,
                 "line_total": line_total,
             })
@@ -138,6 +164,10 @@ class SalesService:
             if len(data.items) == 0:
                 raise HTTPException(400, "Une vente doit avoir au moins un produit")
             
+            # Vérifie le type de boutique pour savoir si les prix sont strictement fixes (ex: pharmacie)
+            entreprise = self.db.query(Entreprise).filter(Entreprise.id == entreprise_id).first()
+            is_fixed_pricing = bool(entreprise and entreprise.business_type in FIXED_PRICE_BUSINESS_TYPES)
+
             # Supprime les anciens items
             order.items.clear()
             
@@ -147,8 +177,25 @@ class SalesService:
                 product = self.product_repo.get_by_id(item_input.product_id, entreprise_id)
                 if product is None:
                     raise HTTPException(404, f"Produit introuvable: {item_input.product_id}")
-                
-                line_total = (item_input.quantity * item_input.unit_price) - item_input.discount_amount
+
+                if is_fixed_pricing:
+                    if item_input.unit_price != product.sale_price:
+                        raise HTTPException(
+                            400,
+                            f"Les prix sont fixes pour ce type de boutique ({entreprise.business_type}). "
+                            f"Le prix unitaire de '{product.name}' doit être exactement {product.sale_price} F.",
+                        )
+                    unit_price = product.sale_price
+                else:
+                    if item_input.unit_price < product.sale_price:
+                        raise HTTPException(
+                            400,
+                            f"Le prix unitaire de '{product.name}' ({item_input.unit_price} F) "
+                            f"ne peut pas être inférieur au prix catalogue ({product.sale_price} F). "
+                            "Utilisez le champ Remise."
+                        )
+                    unit_price = item_input.unit_price
+                line_total = (item_input.quantity * unit_price) - item_input.discount_amount
                 if line_total < 0:
                     raise HTTPException(400, "line_total negatif")
                 
@@ -157,7 +204,7 @@ class SalesService:
                     order_id=order.id,
                     product_id=product.id,
                     quantity=item_input.quantity,
-                    unit_price=item_input.unit_price,
+                    unit_price=unit_price,
                     unit_cost=product.purchase_price,   # recopie le cout actuel
                     discount_amount=item_input.discount_amount,
                     line_total=line_total,

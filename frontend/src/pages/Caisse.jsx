@@ -21,18 +21,24 @@ import {
   ChevronUp,
 } from "lucide-react";
 import { useAuth } from "../context/useAuth";
-import { apiFetch } from "../api/client";
+import { apiFetch, apiFetchCached } from "../api/client";
 import { formatQty } from "../utils/format";
+import { useOffline } from "../offline/useOffline";
+import {
+  queueAddMutation,
+  queueUpdateMutation,
+  generateLocalId,
+} from "../offline/db";
 
 export default function Caisse() {
-  const { activeShopId } = useAuth();
+  const { activeShopId, enterprise } = useAuth();
+  const isFixedPricing = enterprise?.business_type === "pharmacy";
   const location = useLocation();
   const [sourceQuoteId, setSourceQuoteId] = useState(null);
 
   const [showNewClient, setShowNewClient] = useState(false);
   const [newClient, setNewClient] = useState({ name: "", phone: "" });
 
-  // === État catalogue ===
   const [products, setProducts] = useState([]);
   const [stockByProduct, setStockByProduct] = useState({});
   const [search, setSearch] = useState("");
@@ -40,29 +46,29 @@ export default function Caisse() {
   const [categories, setCategories] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState("");
 
-  // === État panier ===
   const [cart, setCart] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [customerId, setCustomerId] = useState("");
   const [discountAmount, setDiscountAmount] = useState(0);
 
-  // === État UI ===
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [currentSale, setCurrentSale] = useState(null);
   const [showPayment, setShowPayment] = useState(false);
   const [showReceipt, setShowReceipt] = useState(false);
-  // Contrôle l'ouverture du tiroir panier sur mobile
   const [showMobileCart, setShowMobileCart] = useState(false);
 
-  // === État Session Caisse ===
   const [currentSession, setCurrentSession] = useState(null);
   const [showOpenModal, setShowOpenModal] = useState(false);
   const [showCloseModal, setShowCloseModal] = useState(false);
   const [initialAmount, setInitialAmount] = useState("0");
   const [countedAmount, setCountedAmount] = useState("");
 
-  // Chargement initial : produits + stock + clients + session de caisse + catégories
+  // === OFFLINE ===
+  const { isOnline, pendingCount, syncing, sync } = useOffline(activeShopId);
+  const [offlineSale, setOfflineSale] = useState(null);
+
+  // Chargement initial avec repli cache
   useEffect(() => {
     if (!activeShopId) return;
     let cancelled = false;
@@ -70,22 +76,22 @@ export default function Caisse() {
     async function load() {
       try {
         const [prods, stock, custs, session, cats] = await Promise.all([
-          apiFetch("/products?limit=500"),
-          apiFetch(`/stock?shop_id=${activeShopId}`),
-          apiFetch("/customers"),
-          apiFetch(`/cash-sessions/current?shop_id=${activeShopId}`),
-          apiFetch("/categories"),
+          apiFetchCached("/products?limit=500", `products_${activeShopId}`),
+          apiFetchCached(`/stock?shop_id=${activeShopId}`, `stock_${activeShopId}`),
+          apiFetchCached("/customers", `customers_${activeShopId}`),
+          apiFetchCached(`/cash-sessions/current?shop_id=${activeShopId}`, `session_${activeShopId}`),
+          apiFetchCached("/categories", `categories_${activeShopId}`),
         ]);
         if (!cancelled) {
-          setProducts(prods);
-          setCategories(cats);
+          setProducts(prods.data);
+          setCategories(cats.data);
           const stockMap = {};
-          stock.forEach((s) => {
+          stock.data.forEach((s) => {
             stockMap[s.product_id] = Number(s.quantity);
           });
           setStockByProduct(stockMap);
-          setCustomers(custs);
-          setCurrentSession(session);
+          setCustomers(custs.data);
+          setCurrentSession(session.data);
         }
       } catch (err) {
         if (!cancelled) setError(err.message);
@@ -97,7 +103,7 @@ export default function Caisse() {
     };
   }, [activeShopId]);
 
-  // Remplit automatiquement le panier si l'on arrive depuis un devis accepté
+  // Remplit le panier depuis un devis
   useEffect(() => {
     if (location.state?.quoteItems && products.length > 0) {
       const items = location.state.quoteItems;
@@ -116,7 +122,6 @@ export default function Caisse() {
       setCart(newCart);
       if (location.state.customerId) setCustomerId(location.state.customerId);
       if (location.state.quoteId) setSourceQuoteId(location.state.quoteId);
-
       window.history.replaceState({}, document.title);
     }
   }, [location.state, products]);
@@ -204,6 +209,17 @@ export default function Caisse() {
     );
   }
 
+  function updatePrice(productId, newPrice) {
+    if (isFixedPricing) return;
+    const val = Number(newPrice);
+    if (Number.isNaN(val)) return;
+    setCart(
+      cart.map((item) =>
+        item.product.id === productId ? { ...item, unit_price: val } : item
+      )
+    );
+  }
+
   const subtotal = cart.reduce((sum, item) => sum + item.quantity * item.unit_price, 0);
   const total = subtotal - discountAmount;
   const totalItemsCount = cart.reduce((sum, item) => sum + Number(item.quantity), 0);
@@ -213,24 +229,72 @@ export default function Caisse() {
     setError("");
     setLoading(true);
 
-    try {
-      const draftData = {
+    const draftData = {
+      shop_id: activeShopId,
+      customer_id: customerId || null,
+      discount_amount: discountAmount,
+      tax_amount: 0,
+      items: cart.map((item) => ({
+        product_id: item.product.id,
+        quantity: item.quantity,
+        unit_price: isFixedPricing ? Number(item.product.sale_price) : item.unit_price,
+        discount_amount: 0,
+      })),
+    };
+
+    // ============ HORS-LIGNE : mise en queue ============
+    if (!isOnline) {
+      const localId = generateLocalId();
+      await queueAddMutation({
+        local_id: localId,
+        type: "sale",
         shop_id: activeShopId,
-        customer_id: customerId || null,
-        discount_amount: discountAmount,
-        tax_amount: 0,
+        payload: { draft_data: draftData, payments_pending: [] },
+      });
+
+      // Décrément optimiste du stock local
+      const updatedStock = { ...stockByProduct };
+      cart.forEach((item) => {
+        updatedStock[item.product.id] =
+          (updatedStock[item.product.id] || 0) - item.quantity;
+      });
+      setStockByProduct(updatedStock);
+
+      const offlineReceipt = {
+        local_id: localId,
+        order_number: `HORS-LIGNE-${localId.slice(-6).toUpperCase()}`,
         items: cart.map((item) => ({
           product_id: item.product.id,
+          product_name: item.product.name,
           quantity: item.quantity,
           unit_price: item.unit_price,
-          discount_amount: 0,
+          line_total: item.quantity * item.unit_price,
         })),
+        subtotal,
+        discount_amount: discountAmount,
+        total_amount: total,
+        amount_paid: 0,
+        confirmed_at: new Date().toISOString(),
+        customer_id: customerId || null,
+        offline: true,
       };
+
+      setOfflineSale(offlineReceipt);
+      setShowMobileCart(false);
+      setShowPayment(true);
+      setCart([]);
+      setCustomerId("");
+      setDiscountAmount(0);
+      setLoading(false);
+      return;
+    }
+
+    // ============ EN LIGNE : flux normal ============
+    try {
       const draft = await apiFetch("/sales", {
         method: "POST",
         body: JSON.stringify(draftData),
       });
-
       await apiFetch(`/sales/${draft.id}/confirm`, { method: "POST" });
       const fullSale = await apiFetch(`/sales/${draft.id}`);
 
@@ -243,7 +307,7 @@ export default function Caisse() {
       }
 
       setCurrentSale(fullSale);
-      setShowMobileCart(false); // Ferme le tiroir mobile avant d'ouvrir l'encaissement
+      setShowMobileCart(false);
       setShowPayment(true);
       setCart([]);
       setCustomerId("");
@@ -311,7 +375,6 @@ export default function Caisse() {
     setCurrentSale(null);
   }
 
-  // Contenu réutilisable du panier (partagé entre colonne PC et tiroir mobile)
   function renderCartContent() {
     return (
       <>
@@ -392,6 +455,35 @@ export default function Caisse() {
             cart.map((item) => (
               <div key={item.product.id} className="border-b border-slate-100 pb-2.5">
                 <div className="font-medium text-sm text-[#11201B]">{item.product.name}</div>
+                {isFixedPricing ? (
+                  <div className="flex items-center justify-between gap-2 mt-1">
+                    <span className="text-[11px] text-slate-500">
+                      P.U. : {Number(item.product.sale_price).toLocaleString("fr-FR")} F
+                    </span>
+                    <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                      Prix fixe
+                    </span>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between gap-2 mt-1">
+                    <span className="text-[11px] text-slate-500">
+                      P.U. (min {Number(item.product.sale_price).toLocaleString("fr-FR")} F)
+                    </span>
+                    <input
+                      type="number"
+                      min={Number(item.product.sale_price)}
+                      value={item.unit_price}
+                      onChange={(e) => updatePrice(item.product.id, e.target.value)}
+                      onBlur={(e) => {
+                        const minPrice = Number(item.product.sale_price);
+                        if (Number(e.target.value) < minPrice) {
+                          updatePrice(item.product.id, minPrice);
+                        }
+                      }}
+                      className="w-24 px-2 py-0.5 text-right border border-slate-200 rounded text-xs font-medium tabular-nums"
+                    />
+                  </div>
+                )}
                 <div className="flex items-center justify-between mt-1.5">
                   <div className="flex items-center gap-1.5">
                     <button
@@ -459,7 +551,9 @@ export default function Caisse() {
                 ? "Validation..."
                 : !currentSession
                 ? "Caisse fermée"
-                : "Valider la vente"}
+                : isOnline
+                ? "Valider la vente"
+                : "Valider (hors-ligne)"}
             </button>
           </div>
         )}
@@ -469,7 +563,7 @@ export default function Caisse() {
 
   return (
     <div className="flex flex-col gap-4 h-full">
-      {/* Bandeau d'état de la caisse */}
+      {/* Bandeau session caisse */}
       <div className="w-full">
         {!currentSession ? (
           <div className="bg-amber-50 border border-amber-200 text-[#8A4B08] p-3.5 rounded-xl flex flex-wrap justify-between items-center gap-3 shadow-sm">
@@ -523,10 +617,35 @@ export default function Caisse() {
         )}
       </div>
 
-      {/* Grille principale : Catalogue à gauche + Panier fixe à droite sur PC */}
+      {/* ============ BANDEAU OFFLINE ============ */}
+      {!isOnline && (
+        <div className="bg-amber-50 border border-amber-200 text-[#8A4B08] p-3 rounded-xl flex items-center justify-between text-sm">
+          <span className="flex items-center gap-2">
+            📴 Hors-ligne — les ventes sont enregistrées localement
+          </span>
+          {pendingCount > 0 && (
+            <span className="font-bold bg-amber-200 px-2 py-0.5 rounded tabular-nums">
+              {pendingCount} en attente
+            </span>
+          )}
+        </div>
+      )}
+      {isOnline && pendingCount > 0 && (
+        <div className="bg-blue-50 border border-blue-200 text-[#1D4ED8] p-3 rounded-xl flex items-center justify-between text-sm">
+          <span>🔄 {pendingCount} opération(s) à synchroniser</span>
+          <button
+            type="button"
+            onClick={sync}
+            disabled={syncing}
+            className="px-3 py-1 bg-blue-600 text-white rounded text-xs font-medium disabled:opacity-50"
+          >
+            {syncing ? "Synchro..." : "Synchroniser"}
+          </button>
+        </div>
+      )}
+
+      {/* Grille principale */}
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_400px] gap-4 flex-1">
-        {/* Colonne gauche : recherche + catégories + grille produits */}
-        {/* pb-20 sur mobile si le panier contient des articles pour éviter que la barre flottante masque les derniers produits */}
         <div className={`space-y-4 ${cart.length > 0 ? "pb-20 lg:pb-0" : ""}`}>
           <div className="relative">
             <Search
@@ -543,7 +662,6 @@ export default function Caisse() {
             />
           </div>
 
-          {/* Filtres rapides par catégorie (scrollbar masquée proprement) */}
           {categories.length > 0 && (
             <div className="flex items-center gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <button
@@ -626,7 +744,6 @@ export default function Caisse() {
                       </span>
                     </div>
 
-                    {/* Contrôles rapides - / + directement sur la carte si le produit est dans le panier */}
                     {qtyInCart > 0 && (
                       <div
                         className="flex items-center justify-between bg-white border border-emerald-200 rounded-lg px-1.5 py-1"
@@ -660,7 +777,6 @@ export default function Caisse() {
           </div>
         </div>
 
-        {/* Colonne droite : Panier fixe uniquement sur PC (lg et +) */}
         <aside className="hidden lg:flex bg-white rounded-xl border border-slate-200 p-4 flex-col lg:sticky lg:top-4 lg:h-[calc(100vh-160px)]">
           <h2 className="font-display font-bold text-[#11201B] mb-3 flex items-center gap-2">
             <ShoppingCart className="w-4 h-4 text-[#00875A]" strokeWidth={1.75} />
@@ -670,8 +786,7 @@ export default function Caisse() {
         </aside>
       </div>
 
-      {/* ==================== BARRE FLOTTANTE MOBILE ==================== */}
-      {/* Visible uniquement sur mobile/tablette (< lg) dès qu'il y a au moins 1 article */}
+      {/* Barre flottante mobile */}
       {cart.length > 0 && !showMobileCart && (
         <div className="lg:hidden fixed bottom-[68px] left-3 right-3 z-30">
           <button
@@ -696,7 +811,7 @@ export default function Caisse() {
         </div>
       )}
 
-      {/* ==================== TIROIR PANIER MOBILE (BOTTOM SHEET) ==================== */}
+      {/* Tiroir panier mobile */}
       {showMobileCart && (
         <div className="lg:hidden fixed inset-0 z-40 bg-black/50 flex items-end">
           <div className="bg-white w-full rounded-t-2xl p-4 max-h-[85vh] flex flex-col shadow-2xl">
@@ -719,13 +834,38 @@ export default function Caisse() {
         </div>
       )}
 
-      {/* Modales Paiement & Ticket */}
+      {/* Modales paiement en ligne */}
       {showPayment && currentSale && (
         <PaymentModal
           sale={currentSale}
           onComplete={handlePaymentComplete}
           onCancelSale={handleCancelUnpaidSale}
           onClose={() => setShowPayment(false)}
+        />
+      )}
+
+      {/* Modale paiement hors-ligne */}
+      {showPayment && offlineSale && (
+        <PaymentModal
+          sale={offlineSale}
+          isOffline={true}
+          onComplete={() => {
+            setShowPayment(false);
+            setOfflineSale(null);
+          }}
+          onClose={() => {
+            setShowPayment(false);
+            setOfflineSale(null);
+          }}
+          onOfflinePaymentsUpdate={async (payments) => {
+            try {
+              await queueUpdateMutation(offlineSale.local_id, {
+                payments_pending: payments,
+              });
+            } catch (err) {
+              console.error("Impossible de persister les paiements offline:", err);
+            }
+          }}
         />
       )}
 
@@ -892,9 +1032,16 @@ export default function Caisse() {
 }
 
 // ============================================================
-// Composant PaymentModal : gestion du paiement multi-modes
+// PaymentModal — mode en ligne + mode hors-ligne
 // ============================================================
-function PaymentModal({ sale, onComplete, onCancelSale, onClose }) {
+function PaymentModal({
+  sale,
+  onComplete,
+  onCancelSale,
+  onClose,
+  isOffline = false,
+  onOfflinePaymentsUpdate,
+}) {
   const [method, setMethod] = useState("cash");
   const [amount, setAmount] = useState("");
   const [providerRef, setProviderRef] = useState("");
@@ -928,6 +1075,20 @@ function PaymentModal({ sale, onComplete, onCancelSale, onClose }) {
       return;
     }
 
+    // ✅ MODE HORS-LIGNE : pas d'API, on persiste dans la queue via callback
+    if (isOffline) {
+      const newPayment = { method, amount: amt, provider_ref: providerRef || null };
+      const updated = [...payments, newPayment];
+      setPayments(updated);
+      setAmount("");
+      setProviderRef("");
+      if (onOfflinePaymentsUpdate) {
+        await onOfflinePaymentsUpdate(updated);
+      }
+      return;
+    }
+
+    // ✅ MODE EN LIGNE : appel API avec idempotency key
     setSubmitting(true);
     try {
       const payment = await apiFetch(`/sales/${sale.id}/payments`, {
@@ -937,6 +1098,7 @@ function PaymentModal({ sale, onComplete, onCancelSale, onClose }) {
           amount: amt,
           provider_ref: providerRef || null,
         }),
+        headers: { "Idempotency-Key": `${sale.id}:payment:${payments.length}` },
       });
       setPayments([...payments, payment]);
       setAmount("");
@@ -955,6 +1117,13 @@ function PaymentModal({ sale, onComplete, onCancelSale, onClose }) {
           <Wallet className="w-5 h-5 text-[#00875A]" strokeWidth={1.75} />
           Encaissement
         </h2>
+
+        {/* Bannière offline */}
+        {isOffline && (
+          <div className="bg-amber-50 border border-amber-200 rounded-lg p-2.5 text-xs text-[#8A4B08]">
+            📴 Mode hors-ligne — les paiements seront synchronisés dès le retour du réseau.
+          </div>
+        )}
 
         <div className="bg-slate-50 rounded-xl p-3 text-sm space-y-1">
           <div className="flex justify-between">
@@ -1058,19 +1227,25 @@ function PaymentModal({ sale, onComplete, onCancelSale, onClose }) {
               className="w-full py-3 rounded-xl bg-[#00875A] hover:bg-[#047857] text-white font-semibold flex items-center justify-center gap-2 transition"
             >
               <Check className="w-4 h-4" strokeWidth={2} />
-              Terminer & Afficher le ticket
+              {isOffline ? "Terminer (hors-ligne)" : "Terminer & Afficher le ticket"}
             </button>
           ) : (
             <>
-              <button
-                type="button"
-                onClick={onClose}
-                className="w-full py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm transition"
-              >
-                Payer plus tard (laisser la vente ouverte)
-              </button>
+              {sale.customer_id ? (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="w-full py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm transition"
+                >
+                  Payer plus tard (laisser la vente ouverte)
+                </button>
+              ) : (
+                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[#8A4B08] text-xs text-center">
+                  Client anonyme : encaissez la totalité ou annulez pour sélectionner un client avant de faire crédit.
+                </div>
+              )}
 
-              {payments.length === 0 && onCancelSale && (
+              {!isOffline && payments.length === 0 && onCancelSale && (
                 <button
                   type="button"
                   onClick={onCancelSale}
@@ -1089,7 +1264,7 @@ function PaymentModal({ sale, onComplete, onCancelSale, onClose }) {
 }
 
 // ============================================================
-// Composant ReceiptModal : FACTURE PROFESSIONNELLE
+// ReceiptModal — INCHANGÉ (voir fichier existant)
 // ============================================================
 function ReceiptModal({ sale, products = [], customers = [], onClose }) {
   const { user, activeShop, enterprise } = useAuth();
@@ -1132,7 +1307,6 @@ function ReceiptModal({ sale, products = [], customers = [], onClose }) {
           <div className="text-center border-b-2 border-slate-200 pb-4">
             {enterprise?.logo_url && (
               <img
-              
                 src={`${import.meta.env.VITE_API_URL?.replace("/api", "")}${
                   enterprise.logo_url
                 }`}

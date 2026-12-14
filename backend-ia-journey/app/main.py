@@ -25,6 +25,8 @@ from app.cash.cash_routes import router as cash_router
 from app.quote.routes import router as quote_router
 from app.audit.audit_routes import router as audit_router
 import os
+# Force l'import des modèles sync pour que Alembic les découvre
+from app.sync import models as _sync_models  # noqa: F401
 
 #Config SENTRY
 import os

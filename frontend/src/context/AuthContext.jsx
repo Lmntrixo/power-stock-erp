@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
 import { AuthContext } from "./useAuth";
+import { clearAllLocalData } from "../offline/db";
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
@@ -12,7 +13,6 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(
     () => Boolean(localStorage.getItem("access_token"))
   );
-  // Message affiché si le compte est en attente de validation ou suspendu (HTTP 403)
   const [accountBlockedMessage, setAccountBlockedMessage] = useState(null);
 
   async function fetchSessionData() {
@@ -26,7 +26,7 @@ export function AuthProvider({ children }) {
   }
 
   function applySession(me, ent, userShops) {
-    setAccountBlockedMessage(null); // Réinitialise le blocage si l'entreprise vient d'être activée
+    setAccountBlockedMessage(null);
     setUser(me);
     setEnterprise(ent);
     setShops(userShops);
@@ -51,9 +51,13 @@ export function AuthProvider({ children }) {
     setShops([]);
     setActiveShopIdState("");
     setAccountBlockedMessage(null);
+
+    // ✅ Nettoie la base locale (cache + queue offline)
+    // ⚠️ Les ventes hors-ligne non synchronisées seront perdues.
+    // Le caissier doit synchroniser avant de se déconnecter.
+    clearAllLocalData().catch(() => {});
   }
 
-  // Gère proprement un 403 sans déconnecter l'utilisateur en boucle
   function handleSessionError(err) {
     if (err?.status === 403) {
       setUser(null);
@@ -143,7 +147,7 @@ export function AuthProvider({ children }) {
     setActiveShopId,
     loading,
     isAuthenticated: Boolean(user),
-    accountBlockedMessage, // Exposé pour afficher l'écran d'attente dans App.jsx
+    accountBlockedMessage,
     login,
     logout,
     reloadSession,

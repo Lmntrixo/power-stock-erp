@@ -55,26 +55,28 @@ class SalesRepository:
         )
 
     def next_order_number(self, shop_id: UUID, entreprise_id: UUID) -> str:
-        """Genere le prochain numero de vente pour cette boutique.
-        
-        Format : SO-{YYYY}-{NNNN} (ex: SO-2026-0001)
-        
-        ATTENTION : cette methode a une race condition si deux ventes
-        sont creees simultanement dans la meme shop. Pour un MVP c'est
-        acceptable. Pour la prod, il faudra :
-          - soit un advisory lock PostgreSQL (SELECT ... FOR UPDATE)
-          - soit une sequence par shop dans une table dediee
-        Voir NOTES.md -- dette Sprint 6.
-        """
-        from datetime import datetime, timezone
-        year = datetime.now(timezone.utc).year
-        count = (
-            self.db.query(func.count(SalesOrder.id))
-            .filter(SalesOrder.shop_id == shop_id)
-            .filter(SalesOrder.entreprise_id == entreprise_id)
-            .scalar()
-        ) or 0
-        return f"SO-{year}-{(count + 1):04d}"
+            """
+            Incrément atomique via PostgreSQL ON CONFLICT.
+            Deux ventes concurrentes sur la même boutique ne peuvent plus
+            obtenir le même numéro.
+            """
+            from sqlalchemy import text
+            from datetime import datetime, timezone
+
+            year = datetime.now(timezone.utc).year
+
+            value = self.db.execute(
+                text("""
+                    INSERT INTO shop_counters (shop_id, name, value)
+                    VALUES (:shop_id, 'order_number', 1)
+                    ON CONFLICT (shop_id, name)
+                    DO UPDATE SET value = shop_counters.value + 1
+                    RETURNING value
+                """),
+                {"shop_id": shop_id},
+            ).scalar()
+
+            return f"SO-{year}-{value:04d}"
 
 ##methode pou gerer le payement
 

@@ -21,8 +21,8 @@ import {
 } from "lucide-react";
 import { useAuth } from "../context/useAuth";
 import { apiFetch } from "../api/client";
+import { useOffline } from "../offline/useOffline";
 
-// Navigation complète sur ordinateur (filtrée selon le rôle)
 const DESKTOP_NAV = [
   { to: "/", label: "Accueil", icon: LayoutDashboard },
   { to: "/caisse", label: "Caisse", icon: ShoppingCart },
@@ -42,13 +42,11 @@ const DESKTOP_NAV = [
 
 export default function MobileLayout() {
   const { user, shops, activeShopId, setActiveShopId, logout } = useAuth();
-  const [isOnline, setIsOnline] = useState(() => navigator.onLine);
+  const { isOnline, pendingCount, syncing, sync } = useOffline(activeShopId);
   const [now, setNow] = useState(() => new Date());
   const [alertCount, setAlertCount] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Barre fixe du bas sur mobile (5 accès directs essentiels)
-  // Pour un caissier, "Achats" est remplacé par "Ventes" pour éviter les écrans bloqués
   const mobileNav = [
     { to: "/", label: "Accueil", icon: LayoutDashboard },
     { to: "/caisse", label: "Caisse", icon: ShoppingCart },
@@ -59,27 +57,11 @@ export default function MobileLayout() {
     { to: "/proformas", label: "Devis", icon: FileText },
   ];
 
-  // Suivi de la connexion internet
-  useEffect(() => {
-    const handleOnline = () => setIsOnline(true);
-    const handleOffline = () => setIsOnline(false);
-
-    window.addEventListener("online", handleOnline);
-    window.addEventListener("offline", handleOffline);
-
-    return () => {
-      window.removeEventListener("online", handleOnline);
-      window.removeEventListener("offline", handleOffline);
-    };
-  }, []);
-
-  // Mise à jour de l'heure toutes les 30 secondes
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 30000);
     return () => clearInterval(timer);
   }, []);
 
-  // Chargement du nombre d'alertes stock pour la boutique active
   useEffect(() => {
     if (!activeShopId) return;
     let cancelled = false;
@@ -103,17 +85,14 @@ export default function MobileLayout() {
 
   const displayedAlertCount = activeShopId ? alertCount : 0;
 
-  // Filtrage des liens selon le rôle de l'utilisateur connecté
   const visibleDesktopNav = DESKTOP_NAV.filter(
     (item) => !item.roles || item.roles.includes(user?.role)
   );
 
   return (
     <div className="min-h-screen bg-[#F6F8F7] text-[#11201B] flex flex-col">
-      {/* En-tête supérieur (Mobile + Desktop) */}
       <header className="sticky top-0 z-20 bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0 flex-1">
-          {/* Identité PowerStock visible sur ordinateur */}
           <div className="hidden md:flex items-center gap-2.5 shrink-0">
             <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#00875A] text-white">
               <Package className="w-4 h-4" strokeWidth={2} />
@@ -125,7 +104,6 @@ export default function MobileLayout() {
 
           <span className="hidden md:inline text-slate-300">|</span>
 
-          {/* Sélecteur de boutique active */}
           <div className="flex items-center gap-2 min-w-0">
             <span className="hidden md:inline text-xs font-medium text-slate-500">
               Boutique :
@@ -151,14 +129,13 @@ export default function MobileLayout() {
           </div>
         </div>
 
-        {/* Droite du header : heure, statut réseau, utilisateur et déconnexion */}
         <div className="flex items-center gap-3 shrink-0">
           <span className="hidden sm:flex items-center gap-1.5 text-xs font-medium text-slate-600 tabular-nums">
             <Clock className="w-3.5 h-3.5 text-slate-400" strokeWidth={1.75} />
             {now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}
           </span>
 
-          {/* Pastille de statut réseau */}
+          {/* Statut réseau + badge pending offline */}
           <span
             title={isOnline ? "En ligne" : "Hors-ligne"}
             className="flex items-center gap-1.5 text-xs font-medium text-slate-600"
@@ -169,17 +146,26 @@ export default function MobileLayout() {
               }`}
             />
             <span className="hidden sm:inline">
-              {isOnline ? "En ligne" : "Hors-ligne"}
+              {isOnline ? "Synchro OK" : "Hors-ligne"}
             </span>
+            {pendingCount > 0 && (
+              <button
+                type="button"
+                onClick={sync}
+                disabled={syncing}
+                title={`${pendingCount} en attente — cliquez pour synchroniser`}
+                className="ml-1 bg-amber-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full tabular-nums disabled:opacity-50"
+              >
+                {syncing ? "…" : pendingCount}
+              </button>
+            )}
           </span>
 
-          {/* Badge utilisateur */}
           <span className="hidden md:inline-flex items-center gap-1.5 text-xs font-medium text-[#11201B] bg-slate-100 px-2.5 py-1 rounded-full">
             <User className="w-3.5 h-3.5 text-[#00875A]" strokeWidth={1.75} />
             {user?.name} ({user?.role})
           </span>
 
-          {/* Bouton Quitter (ordinateur) */}
           <button
             type="button"
             onClick={logout}
@@ -189,7 +175,6 @@ export default function MobileLayout() {
             Quitter
           </button>
 
-          {/* Bouton menu tiroir (mobile) */}
           {user && (
             <button
               type="button"
@@ -203,7 +188,6 @@ export default function MobileLayout() {
         </div>
       </header>
 
-      {/* Corps principal : Sidebar gauche (PC) + Contenu de page */}
       <div className="flex flex-1">
         <aside className="hidden md:flex md:flex-col md:w-56 bg-white border-r border-slate-200 p-3 gap-1 shrink-0">
           {visibleDesktopNav.map((item) => {
@@ -242,13 +226,11 @@ export default function MobileLayout() {
           })}
         </aside>
 
-        {/* Contenu de la page active */}
         <main className="flex-1 p-4 pb-24 md:p-6 md:pb-6 min-w-0">
           <Outlet />
         </main>
       </div>
 
-      {/* Barre de navigation fixe en bas (Mobile uniquement) */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 grid grid-cols-5 z-20">
         {mobileNav.map((item) => {
           const Icon = item.icon;
@@ -267,7 +249,6 @@ export default function MobileLayout() {
             >
               <Icon className="w-5 h-5 mb-1" strokeWidth={1.75} />
               <span>{item.label}</span>
-              {/* Pastille alerte stock sur l'onglet Stock */}
               {item.to === "/catalogue" && displayedAlertCount > 0 && (
                 <span className="absolute top-1.5 right-3 bg-[#B42318] text-white text-[10px] font-bold px-1 rounded-full leading-4 tabular-nums">
                   {displayedAlertCount}
@@ -278,10 +259,8 @@ export default function MobileLayout() {
         })}
       </nav>
 
-      {/* Tiroir de navigation complet sur mobile */}
       {mobileMenuOpen && (
         <div className="md:hidden fixed inset-0 z-50 flex">
-          {/* Fond sombre cliquable pour fermer */}
           <div
             className="flex-1 bg-black/40"
             onClick={() => setMobileMenuOpen(false)}

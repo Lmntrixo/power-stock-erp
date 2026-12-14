@@ -1,7 +1,8 @@
 from datetime import datetime
 from uuid import UUID
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
+from app.sync.idempotency import execute_idempotent
 
 from app.core.database.dependancies import get_db, get_current_entreprise, require_roles
 from app.sales.sales_services import SalesService
@@ -31,16 +32,19 @@ _ALL_SELLERS = (RoleEnum.owner, RoleEnum.manager, RoleEnum.cashier)
 @router.post("", response_model=SalesOrderRead, status_code=201)
 def create_sale(
     data: SalesOrderCreate,
+    request: Request,
     entreprise_id: UUID = Depends(get_current_entreprise),
     current_user: APPUser = Depends(require_roles(*_ALL_SELLERS)),
     db: Session = Depends(get_db),
 ):
-    """Cree une vente en brouillon (panier en cours).
-    Le stock n'est PAS touche. Le stock sortira au confirm.
-    
-    ANALOGIE : le caissier ouvre un ticket de caisse.
-    """
-    return SalesService(db).create(data, entreprise_id, current_user.id)
+    return execute_idempotent(
+        db=db,
+        entreprise_id=entreprise_id,
+        request=request,
+        endpoint="POST /sales",
+        fn=lambda: SalesService(db).create(data, entreprise_id, current_user.id),
+        response_model=SalesOrderRead,
+    )
 
 
 # =========================================================================
@@ -195,7 +199,7 @@ def cancel_sale(
     ANALOGIE : un responsable valide l'annulation. Le cashier seul ne peut pas.
     """
     reason = data.reason if data else "Annulation manuelle"
-    return SalesService(db).cancel(order_id, entreprise_id, current_user.id,reason)
+    return SalesService(db).cancel(order_id, entreprise_id, current_user.id,reason,user_role=current_user.role)
 
 
 # =========================================================================
