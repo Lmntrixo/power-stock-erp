@@ -3,6 +3,8 @@ import { apiFetch } from "../api/client";
 import { AuthContext } from "./useAuth";
 import { clearAllLocalData } from "../offline/db";
 
+const SESSION_CACHE_KEY = "powerstock_session_cache";
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [enterprise, setEnterprise] = useState(null);
@@ -25,6 +27,32 @@ export function AuthProvider({ children }) {
     return { me, ent, userShops };
   }
 
+  // ✅ Persistance de la session pour le mode hors-ligne
+  function saveSessionCache(me, ent, userShops) {
+    try {
+      localStorage.setItem(
+        SESSION_CACHE_KEY,
+        JSON.stringify({ user: me, enterprise: ent, shops: userShops })
+      );
+    } catch {
+      /* localStorage plein ou indisponible */
+    }
+  }
+
+  function loadSessionCache() {
+    try {
+      const raw = localStorage.getItem(SESSION_CACHE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed?.user || !parsed?.enterprise || !Array.isArray(parsed.shops)) {
+        return null;
+      }
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
   function applySession(me, ent, userShops) {
     setAccountBlockedMessage(null);
     setUser(me);
@@ -41,33 +69,47 @@ export function AuthProvider({ children }) {
       setActiveShopIdState("");
       localStorage.removeItem("active_shop_id");
     }
+
+    // ✅ On sauvegarde pour pouvoir restaurer au prochain reload offline
+    saveSessionCache(me, ent, userShops);
   }
 
   function clearSession() {
     localStorage.removeItem("access_token");
     localStorage.removeItem("active_shop_id");
+    localStorage.removeItem(SESSION_CACHE_KEY);
     setUser(null);
     setEnterprise(null);
     setShops([]);
     setActiveShopIdState("");
     setAccountBlockedMessage(null);
-
-    // ✅ Nettoie la base locale (cache + queue offline)
-    // ⚠️ Les ventes hors-ligne non synchronisées seront perdues.
-    // Le caissier doit synchroniser avant de se déconnecter.
     clearAllLocalData().catch(() => {});
   }
 
   function handleSessionError(err) {
+    // ✅ 1. Erreur réseau / hors-ligne → NE PAS déconnecter
+    if (err?.isNetworkError || !navigator.onLine) {
+      const cached = loadSessionCache();
+      if (cached) {
+        // Restaure la session depuis le cache local
+        applySession(cached.user, cached.enterprise, cached.shops);
+      }
+      // Pas de cache → l'utilisateur doit se connecter en ligne au moins une fois
+      return;
+    }
+
+    // ✅ 2. 403 → compte en attente ou suspendu
     if (err?.status === 403) {
       setUser(null);
       setEnterprise(null);
       setAccountBlockedMessage(
         err.message || "Votre compte est en cours de validation, nous vous contacterons."
       );
-    } else {
-      clearSession();
+      return;
     }
+
+    // ✅ 3. 401 ou autre → session réellement expirée/invalide
+    clearSession();
   }
 
   async function reloadSession() {

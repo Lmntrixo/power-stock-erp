@@ -70,11 +70,17 @@ export async function cacheGet(key) {
     return await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_CACHE, "readonly");
       const req = tx.objectStore(STORE_CACHE).get(key);
-      req.onsuccess = () => resolve(req.result ? req.result.data : null);
+      req.onsuccess = () => {
+        if (req.result) {
+          resolve(req.result.data); // peut être null, [], {}, 0, ""
+        } else {
+          resolve(undefined); // clé absente du cache
+        }
+      };
       req.onerror = () => reject(req.error);
     });
   } catch {
-    return null;
+    return undefined;
   }
 }
 

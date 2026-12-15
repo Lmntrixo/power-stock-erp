@@ -88,6 +88,7 @@ async function processSale(mutation) {
     // Compat v1 : anciens champs à la racine
     draft_data: mutation.draft_data,
     payments_pending: mutation.payments_pending || [],
+    
   };
 
   // ÉTAPE 1 — Créer le brouillon
@@ -112,7 +113,8 @@ async function processSale(mutation) {
   }
 
   // ÉTAPE 3 — Paiements un par un, idempotence par index stable
-  let pending = payload.payments_pending || [];
+  // Lit depuis top-level (callback UI) en priorité, sinon depuis payload (init)
+  let pending = mutation.payments_pending ?? payload.payments_pending ?? [];
   let sent = mutation.payments_sent || 0;
 
   while (pending.length > 0) {

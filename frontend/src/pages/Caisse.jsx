@@ -127,36 +127,42 @@ export default function Caisse() {
   }, [location.state, products]);
 
   async function handleOpenSession() {
-    try {
-      await apiFetch("/cash-sessions/open", {
-        method: "POST",
-        body: JSON.stringify({
-          shop_id: activeShopId,
-          initial_amount: Number(initialAmount),
-        }),
-      });
-      setShowOpenModal(false);
-      const data = await apiFetch(`/cash-sessions/current?shop_id=${activeShopId}`);
-      setCurrentSession(data);
-    } catch (err) {
-      alert(err.message);
-    }
+  try {
+    await apiFetch("/cash-sessions/open", {
+      method: "POST",
+      body: JSON.stringify({
+        shop_id: activeShopId,
+        initial_amount: Number(initialAmount),
+      }),
+    });
+    setShowOpenModal(false);
+    // ✅ On utilise apiFetchCached pour mettre à jour le cache en même temps
+    const { data } = await apiFetchCached(
+      `/cash-sessions/current?shop_id=${activeShopId}`,
+      `session_${activeShopId}`
+    );
+    setCurrentSession(data);
+  } catch (err) {
+    alert(err.message);
   }
+}
 
   async function handleCloseSession() {
-    try {
-      await apiFetch(`/cash-sessions/${currentSession.session.id}/close`, {
-        method: "POST",
-        body: JSON.stringify({ counted_amount: Number(countedAmount) }),
-      });
-      setShowCloseModal(false);
-      setCurrentSession(null);
-      alert("Caisse fermée avec succès !");
-    } catch (err) {
-      alert(err.message);
-    }
+  try {
+    await apiFetch(`/cash-sessions/${currentSession.session.id}/close`, {
+      method: "POST",
+      body: JSON.stringify({ counted_amount: Number(countedAmount) }),
+    });
+    setShowCloseModal(false);
+    setCurrentSession(null);
+    // ✅ Mettre le cache à null (caisse fermée)
+    const { cacheSet } = await import("../offline/db");
+    await cacheSet(`session_${activeShopId}`, null);
+    alert("Caisse fermée avec succès !");
+  } catch (err) {
+    alert(err.message);
   }
-
+}
   const filteredProducts = products.filter((p) => {
     const term = deferredSearch.trim().toLowerCase();
     const matchesSearch =
@@ -285,6 +291,24 @@ export default function Caisse() {
       setCart([]);
       setCustomerId("");
       setDiscountAmount(0);
+      // ✅ Met à jour le cache stock pour que le reload offline ne montre pas l'ancien stock
+      try {
+        const { cacheGet, cacheSet } = await import("../offline/db");
+        const stockKey = `stock_${activeShopId}`;
+        const cachedStock = await cacheGet(stockKey);
+        if (Array.isArray(cachedStock)) {
+          const updatedCached = cachedStock.map((s) => {
+            const item = cart.find((c) => c.product.id === s.product_id);
+            if (item) {
+              return { ...s, quantity: (Number(s.quantity) || 0) - item.quantity };
+            }
+            return s;
+          });
+          await cacheSet(stockKey, updatedCached);
+        }
+      } catch (err) {
+        console.error("Impossible de mettre à jour le cache stock:", err);
+      }
       setLoading(false);
       return;
     }
@@ -338,8 +362,16 @@ export default function Caisse() {
     setShowPayment(false);
     setShowReceipt(true);
     apiFetch(`/cash-sessions/current?shop_id=${activeShopId}`)
-      .then(setCurrentSession)
-      .catch(console.error);
+      // ✅ Rafraîchit session + cache (pour que le reload offline garde le bon attendu)
+  try {
+    const { data } = await apiFetchCached(
+      `/cash-sessions/current?shop_id=${activeShopId}`,
+      `session_${activeShopId}`
+    );
+    setCurrentSession(data);
+  } catch (err) {
+    console.error(err);
+  }
   }
 
   async function handleCancelUnpaidSale() {

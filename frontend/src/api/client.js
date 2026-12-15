@@ -92,7 +92,9 @@ export async function apiFetchCached(endpoint, cacheKey, options = {}) {
   } catch (err) {
     if (err.isNetworkError || !navigator.onLine) {
       const cached = await cacheGet(cacheKey);
-      if (cached !== null) {
+      // ✅ undefined = jamais caché → on throw
+      // ✅ null, [], {} = valeur légitime cachée → on retourne
+      if (cached !== undefined) {
         return { data: cached, fromCache: true };
       }
     }
